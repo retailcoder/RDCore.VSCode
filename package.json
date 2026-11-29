@@ -2,7 +2,7 @@
   "name": "rdcore-vscode",
   "displayName": "RDCore",
   "description": "A plain VS Code client for the RDCore language server and debug adapter: a reference client and test harness.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "rubberduck-vba",
   "license": "GPL-3.0-or-later",
   "private": true,
@@ -22,6 +22,7 @@
   "activationEvents": [
     "workspaceContains:**/.rdproj",
     "onLanguage:vba",
+    "onLanguage:vbscript",
     "onDebugResolve:rdcore",
     "onDebugInitialConfigurations"
   ],
@@ -44,12 +45,24 @@
           ".rdform"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "vbscript",
+        "aliases": [
+          "VBScript",
+          "vbscript"
+        ],
+        "extensions": [
+          ".vbs"
+        ],
+        "configuration": "./language-configuration.json"
       }
     ],
     "configurationDefaults": {
       "files.associations": {
         "*.bas": "vba",
-        "*.cls": "vba"
+        "*.cls": "vba",
+        "*.vbs": "vbscript"
       }
     },
     "configuration": {
@@ -162,6 +175,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node esbuild.mjs && node --test \"test/*.test.mjs\"",
+    "coverage": "node scripts/coverage.mjs",
     "smoke": "node esbuild.mjs && node scripts/smoke.mjs",
     "package": "vsce package --no-dependencies",
     "vscode:prepublish": "npm run typecheck && node esbuild.mjs --production"
