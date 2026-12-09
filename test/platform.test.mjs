@@ -171,7 +171,8 @@ test("the language client selects, in each scheme the server is given, each modu
     assert.deepEqual([...launch.ServedSchemes].sort(), ["file", "untitled"]);
     for (const scheme of launch.ServedSchemes) {
         const ofScheme = filters.filter(filter => filter.scheme === scheme);
-        assert.deepEqual(ofScheme.filter(filter => filter.language).map(filter => filter.language).sort(), Object.keys(launch.ModuleFileExtensions).sort(), scheme);
+        const languages = ofScheme.filter(filter => filter.language).map(filter => filter.language);
+        assert.deepEqual(languages.sort(), Object.keys(launch.ModuleFileExtensions).sort(), scheme);
         assert.deepEqual(ofScheme.filter(filter => filter.pattern).map(filter => filter.pattern), [pattern], scheme);
     }
     assert.equal(filters.length, launch.ServedSchemes.length * (Object.keys(launch.ModuleFileExtensions).length + 1), "no filter of another scheme");
