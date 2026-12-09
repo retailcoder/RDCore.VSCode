@@ -30,7 +30,7 @@ export const ModuleFileExtensions: Readonly<Record<string, readonly string[]>> =
 };
 
 /**
- * The schemes of the documents the language server is given: a file, and a buffer the editor holds that is no file yet (untitled). A module that no
+ * The schemes of the documents the language server is given: a file, and a buffer the editor holds with no file behind it (untitled). A module that no
  * project lists, of either scheme, is a project of its own on the server.
  */
 export const ServedSchemes: readonly string[] = ["file", "untitled"];
