@@ -11,16 +11,17 @@ import {
 } from "vscode-languageclient/node";
 import {
     DebugAdapterId,
-    ModuleFileExtensions,
     PlatformRootEnvironmentVariable,
     PlatformRootError,
     type WorkspaceFolderEntry,
     connectToPipe,
     findProjectFolder,
+    isServed,
     mcpServerFor,
     prepareDebugAdapter,
     prepareLanguageServer,
     projectWorkspaceFolder,
+    servedDocuments,
 } from "./launch";
 import {
     type ContributedSetting,
@@ -78,7 +79,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
 
     // the editor also activates the extension to list its MCP servers (onMcpCollection), in any workspace: the language server starts for
-    // an RDCore project, or once a module is opened.
+    // an RDCore project, or once a module is opened, a file or an untitled buffer, in a folder or in none.
     if (hasRDCoreWork()) {
         await start();
     } else {
@@ -97,9 +98,7 @@ function hasRDCoreWork(): boolean {
 }
 
 function isModule(document: vscode.TextDocument): boolean {
-    const extension = document.uri.fsPath.split(".").pop()?.toLowerCase() ?? "";
-    return document.uri.scheme === "file"
-        && (document.languageId in ModuleFileExtensions || Object.values(ModuleFileExtensions).some(extensions => extensions.includes(extension)));
+    return isServed({ scheme: document.uri.scheme, path: document.uri.path, languageId: document.languageId });
 }
 
 // the platform's assistant tools, as an MCP server the editor's chat lists (rdc mcp): one for the workspace's RDCore project, none when
@@ -175,12 +174,8 @@ async function start(): Promise<void> {
         return;
     }
 
-    if (!project) {
-        void vscode.window.showWarningMessage(vscode.l10n.t("RDCore: open the folder of an RDCore project (.rdproj) to start the language server."));
-        return;
-    }
-
-    const workspace = project.path;
+    // with no folder open, the server is started on none, and serves each module it is given as a project of its own.
+    const workspace = project?.path;
     // checked here, so a platform root that can't be used is said once, plainly, instead of as a failed start.
     try {
         prepareLanguageServer(root, workspace);
@@ -194,15 +189,10 @@ async function start(): Promise<void> {
 
     const serverOptions: ServerOptions = () => startServer(root, workspace);
     const clientOptions: LanguageClientOptions = {
-        // a module is served by its file too: VS Code's own Visual Basic (vb) and TeX languages claim .bas, .cls and .vbs, and a
-        // user may associate a module to another language.
-        documentSelector: [
-            ...Object.keys(ModuleFileExtensions).map(language => ({ scheme: "file", language })),
-            { scheme: "file", pattern: `**/*.{${Object.values(ModuleFileExtensions).flat().join(",")}}` },
-        ],
+        documentSelector: servedDocuments(),
         outputChannel: output,
-        // the initialize request's rootUri and only workspace folder: the project folder, as --workspace says it.
-        workspaceFolder: { uri: vscode.Uri.file(project.path), name: project.name, index: project.index },
+        // the initialize request's rootUri and only workspace folder: the project folder, as --workspace says it; with none, the request names none.
+        workspaceFolder: project ? { uri: vscode.Uri.file(project.path), name: project.name, index: project.index } : undefined,
         // a change of the section is said to the server, which then asks for it (workspace/configuration).
         synchronize: { configurationSection: SettingsSection },
         middleware: {
@@ -242,7 +232,7 @@ async function start(): Promise<void> {
 
 // the language server listens on a pipe and the client connects to it (RDCore.SDK.Protocols RDCoreLanguageServerLaunch): VS Code's own pipe
 // transport has the roles the other way around.
-async function startServer(root: string, workspace: string): Promise<StreamInfo> {
+async function startServer(root: string, workspace: string | undefined): Promise<StreamInfo> {
     const launch = prepareLanguageServer(root, workspace, process.pid);
     output.appendLine(`Starting ${launch.executable} ${launch.args.join(" ")}`);
     const child = spawn(launch.executable, launch.args, { cwd: launch.cwd, env: launch.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
