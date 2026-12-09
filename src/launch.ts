@@ -240,14 +240,11 @@ function environment(root: string): NodeJS.ProcessEnv {
     return { ...process.env, [PlatformRootEnvironmentVariable]: root };
 }
 
-/**
- * How to start the language server: --pipe-name <pipe> [--workspace <uri>] [--client-process-id <pid>]. With no workspace folder, the server is
- * told none, and serves the documents it is given, each a project of its own.
- */
-export function prepareLanguageServer(platformRoot: string, workspaceFolder: string | undefined, clientProcessId?: number): LanguageServerLaunch {
+/** How to start the language server for a workspace folder: --pipe-name <pipe> --workspace <uri> [--client-process-id <pid>]. */
+export function prepareLanguageServer(platformRoot: string, workspaceFolder: string, clientProcessId?: number): LanguageServerLaunch {
     const { root, executable } = findLanguageServer(platformRoot);
     const pipeName = newPipeName();
-    const args = ["--pipe-name", pipeName, ...(workspaceFolder === undefined ? [] : ["--workspace", folderUri(workspaceFolder)])];
+    const args = ["--pipe-name", pipeName, "--workspace", folderUri(workspaceFolder)];
     if (clientProcessId !== undefined) {
         args.push("--client-process-id", String(clientProcessId));
     }

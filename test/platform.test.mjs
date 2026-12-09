@@ -125,15 +125,6 @@ test("the editor is given an MCP server for the opened folders only when a platf
     assert.equal(launch.mcpServerFor(undefined, [project]), undefined);
 });
 
-test("with no folder open, the language server is started on none: no --workspace, the rest as with one", () => {
-    const root = platform("no-folder", { hostService: exe("rdc"), langService: LanguageServer, parseServer: ParseServer });
-
-    const ls = launch.prepareLanguageServer(root, undefined, 4242);
-
-    assert.deepEqual(ls.args, ["--pipe-name", ls.pipeName, "--client-process-id", "4242"]);
-    assert.equal(ls.env[launch.PlatformRootEnvironmentVariable], root);
-});
-
 // a document the editor holds, as isServed takes it: the scheme and path of its URI, and its language.
 const held = (scheme, documentPath, languageId) => ({ scheme, path: documentPath, languageId });
 
