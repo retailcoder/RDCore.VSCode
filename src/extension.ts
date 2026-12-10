@@ -419,6 +419,7 @@ class DebugConfigurations implements vscode.DebugConfigurationProvider {
             return undefined;
         }
 
+        // the launch argument that names the file the program starts in (RDCore.SDK.Protocols RDCoreDebugAdapterLaunch.ProgramArgument).
         return { ...config, program: document.uri.fsPath };
     }
 }
