@@ -64,6 +64,9 @@
         "*.bas": "vba",
         "*.cls": "vba",
         "*.vbs": "vbscript"
+      },
+      "[vba]": {
+        "editor.foldingImportsByDefault": true
       }
     },
     "configuration": [

@@ -85,6 +85,8 @@ L'extension ouvre les fichiers `.bas` et `.cls` comme du VBA et les fichiers `.v
 }
 ```
 
+Un module de classe ou de formulaire s'ouvre avec son en-tête replié : sa ligne `VERSION`, son bloc de concepteur et ses lignes `Attribute` de tête. VS Code affiche la première ligne de l'en-tête suivie de « … ». L'extension règle `editor.foldingImportsByDefault` pour le VBA; réglez-le à `false` dans vos paramètres pour ouvrir les modules dépliés.
+
 ## Déboguer
 
 Appuyez sur F5. Sans `launch.json`, l'extension exécute le programme à partir de son point d'entrée : `Main`, dans le seul module standard qui le déclare. Pour en choisir un autre, ajoutez une configuration de type `rdcore` (les extraits **RDCore: Launch**) :

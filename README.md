@@ -85,6 +85,8 @@ The extension opens `.bas` and `.cls` files as VBA and `.vbs` files as VBScript 
 }
 ```
 
+A class or form module opens with its header folded: its `VERSION` line, its designer block and its leading `Attribute` lines. VS Code shows the header's first line followed by "…". The extension sets `editor.foldingImportsByDefault` for VBA; set it to `false` in your settings to open modules unfolded.
+
 ## Debugging
 
 Press F5. With no `launch.json`, the extension runs the program from its entry point: `Main`, in the one standard module that declares it. To choose another, add a configuration of type `rdcore` (the **RDCore: Launch** snippets):
