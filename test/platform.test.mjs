@@ -158,3 +158,10 @@ test("package.json contributes each module language with the module file extensi
         assert.ok(contributed[language]?.includes(pattern.replace(/^\*/, "")), `${pattern} -> ${language}`);
     }
 });
+
+// the server folds a module's header (kind imports): VS Code opens it folded only with this default.
+test("package.json folds imports by default in VBA, where the server's module header fold is one", () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
+
+    assert.equal(manifest.contributes.configurationDefaults["[vba]"]["editor.foldingImportsByDefault"], true);
+});
