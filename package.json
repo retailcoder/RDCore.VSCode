@@ -2,7 +2,7 @@
   "name": "rdcore-vscode",
   "displayName": "RDCore",
   "description": "%extension.description%",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "rubberduck-vba",
   "license": "GPL-3.0-or-later",
   "private": true,
@@ -503,6 +503,10 @@
                 "type": "string",
                 "description": "%debugger.entryPoint.description%",
                 "default": "Main"
+              },
+              "program": {
+                "type": "string",
+                "description": "%debugger.program.description%"
               },
               "noDebug": {
                 "type": "boolean",

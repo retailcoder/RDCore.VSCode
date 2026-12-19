@@ -77,6 +77,8 @@ Les paramètres de la plateforme sont aussi dans les paramètres de VS Code, sou
 
 Ouvrez le dossier d'un projet RDCore : le dossier qui contient le fichier `.rdproj`. L'extension démarre quand le dossier ou l'un de ses sous-dossiers en contient un, ou quand vous ouvrez un module. Elle ouvre le dossier du premier `.rdproj` qu'elle trouve, dans le dossier ouvert ou jusqu'à quatre niveaux plus bas, comme espace de travail de la plateforme.
 
+Un module que vous ouvrez hors du dossier, et un fichier sans titre dont le langage est VBA ou VBScript, sont servis aussi, chacun comme un projet à part : ils ont les diagnostics, la complétion et les autres fonctionnalités d'un module du projet, avec RDCore [v0.3.3-alpha](https://github.com/rubberduck-vba/RDCore/releases/tag/v0.3.3-alpha) ou une version ultérieure.
+
 L'extension ouvre les fichiers `.bas` et `.cls` comme du VBA et les fichiers `.vbs` comme du VBScript (`files.associations`), parce que les langages Visual Basic et TeX intégrés à VS Code les revendiquent aussi. Une autre extension peut revendiquer l'extension de fichier d'un module, et le module s'ouvre alors dans le langage de cette extension. Le serveur de langage le sert quand même, d'après son fichier, et les fonctionnalités de l'autre extension s'y appliquent aussi. Pour l'ouvrir comme du VBA, choisissez **VBA** dans l'indicateur de langage de la barre d'état, ou ajoutez l'association à vos paramètres :
 
 ```json
@@ -105,7 +107,10 @@ Appuyez sur F5. Sans `launch.json`, l'extension exécute le programme à partir 
 |---|---|
 | `module` | Le module qui contient le point d'entrée. Sans lui, le seul module standard qui déclare le point d'entrée. |
 | `entryPoint` | La procédure par laquelle le programme commence : `Main` par défaut. |
+| `program` | Le fichier de module où commence le programme. Sans lui, les modules de l'espace de travail. |
 | `noDebug` | Exécute le programme sans le déboguer. |
+
+Sans dossier ouvert, F5 exécute le fichier de l'éditeur comme un projet à part, à partir de son point d'entrée. Enregistrez d'abord un nouveau fichier : une exécution lit le fichier.
 
 Une configuration `attach` (**RDCore: Attach**) démarre la plateforme pour l'espace de travail sans exécuter de programme, et la console de débogage exécute des instructions comme à une invite.
 
@@ -154,7 +159,7 @@ Une publication se fait de l'une de deux façons. Poussez l'étiquette `v*`, et 
 ### Comment elle démarre la plateforme
 
 - **Serveur de langage :** l'exécutable que le manifeste nomme `langService`, sous la racine de la plateforme, démarré dans son propre dossier avec `--pipe-name <nom> --workspace <URI du dossier> --client-process-id <pid>`, et `RDCORE_PLATFORM_ROOT` réglé à la racine de la plateforme. Le serveur écoute sur le canal nommé et l'extension s'y connecte : `\\.\pipe\<nom>` sous Windows, un socket de domaine Unix dans le dossier temporaire ailleurs.
-- **Adaptateur de débogage :** le même exécutable, avec `--dap --workspace <URI du dossier>`, qui parle DAP sur son entrée et sa sortie standard.
+- **Adaptateur de débogage :** le même exécutable, avec `--dap --workspace <URI du dossier>`, qui parle DAP sur son entrée et sa sortie standard. Sans dossier ouvert, il est démarré avec `--dap` seul, et exécute le fichier qu'un lancement nomme comme `program`.
 - **Serveur MCP :** l'exécutable que le manifeste nomme `hostService` (`rdc`), sous la racine de la plateforme, démarré dans son propre dossier avec `mcp --workspace <dossier>` et `RDCORE_PLATFORM_ROOT` réglé à la racine de la plateforme, qui parle MCP sur son entrée et sa sortie standard.
 
 ## Voir aussi

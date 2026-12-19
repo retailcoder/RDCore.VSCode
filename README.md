@@ -77,6 +77,8 @@ The platform's own settings are in VS Code's settings too, under **RDCore**, in 
 
 Open the folder of an RDCore project: the folder that has the `.rdproj` file. The extension starts when the folder or a folder under it has one, or when you open a module. It opens the folder of the first `.rdproj` it finds, in the opened folder or up to four folders below it, as the platform's workspace.
 
+A module you open from outside the folder, and an untitled file whose language is VBA or VBScript, are served too, each as a project of its own: they get the findings, the completion and the other features a module of the project gets, with RDCore [v0.3.3-alpha](https://github.com/rubberduck-vba/RDCore/releases/tag/v0.3.3-alpha) or later.
+
 The extension opens `.bas` and `.cls` files as VBA and `.vbs` files as VBScript (`files.associations`), because VS Code's own Visual Basic and TeX languages also claim them. Another extension can claim a module's file extension too, and the module then opens in that extension's language. The language server still serves it, by its file, and the other extension's features apply to it as well. To open it as VBA, pick **VBA** from the language indicator in the status bar, or add the association to your settings:
 
 ```json
@@ -105,7 +107,10 @@ Press F5. With no `launch.json`, the extension runs the program from its entry p
 |---|---|
 | `module` | The module that has the entry point. Without it, the one standard module that declares the entry point. |
 | `entryPoint` | The procedure the program starts with: `Main` by default. |
+| `program` | The module file the program starts in. Without it, the workspace's modules. |
 | `noDebug` | Runs the program without debugging it. |
+
+With no folder open, F5 runs the file in the editor as a project of its own, from its entry point. Save a new file first: a run reads the file.
 
 An `attach` configuration (**RDCore: Attach**) brings the platform up for the workspace without running a program, and the debug console runs statements as at a prompt.
 
@@ -154,7 +159,7 @@ A release is made in one of two ways. Push the `v*` tag, and the workflow attach
 ### How it starts the platform
 
 - **Language server:** the executable that the manifest names as `langService`, under the platform root, started in its own folder with `--pipe-name <name> --workspace <folder URI> --client-process-id <pid>`, and `RDCORE_PLATFORM_ROOT` set to the platform root. The server listens on the pipe and the extension connects to it: `\\.\pipe\<name>` on Windows, a Unix domain socket in the temporary folder elsewhere.
-- **Debug adapter:** the same executable, with `--dap --workspace <folder URI>`, speaking DAP over its standard input and output.
+- **Debug adapter:** the same executable, with `--dap --workspace <folder URI>`, speaking DAP over its standard input and output. With no folder open, it is started with `--dap` alone, and runs the file a launch names as `program`.
 - **MCP server:** the executable that the manifest names as `hostService` (`rdc`), under the platform root, started in its own folder with `mcp --workspace <folder>` and `RDCORE_PLATFORM_ROOT` set to the platform root, speaking MCP over its standard input and output.
 
 ## See also

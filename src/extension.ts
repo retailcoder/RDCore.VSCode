@@ -11,16 +11,17 @@ import {
 } from "vscode-languageclient/node";
 import {
     DebugAdapterId,
-    ModuleFileExtensions,
     PlatformRootEnvironmentVariable,
     PlatformRootError,
     type WorkspaceFolderEntry,
     connectToPipe,
     findProjectFolder,
+    isServed,
     mcpServerFor,
     prepareDebugAdapter,
     prepareLanguageServer,
     projectWorkspaceFolder,
+    servedDocuments,
 } from "./launch";
 import {
     type ContributedSetting,
@@ -78,7 +79,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
 
     // the editor also activates the extension to list its MCP servers (onMcpCollection), in any workspace: the language server starts for
-    // an RDCore project, or once a module is opened.
+    // an RDCore project, or once a module is opened, a file or an untitled buffer.
     if (hasRDCoreWork()) {
         await start();
     } else {
@@ -97,9 +98,7 @@ function hasRDCoreWork(): boolean {
 }
 
 function isModule(document: vscode.TextDocument): boolean {
-    const extension = document.uri.fsPath.split(".").pop()?.toLowerCase() ?? "";
-    return document.uri.scheme === "file"
-        && (document.languageId in ModuleFileExtensions || Object.values(ModuleFileExtensions).some(extensions => extensions.includes(extension)));
+    return isServed({ scheme: document.uri.scheme, path: document.uri.path, languageId: document.languageId });
 }
 
 // the platform's assistant tools, as an MCP server the editor's chat lists (rdc mcp): one for the workspace's RDCore project, none when
@@ -194,12 +193,7 @@ async function start(): Promise<void> {
 
     const serverOptions: ServerOptions = () => startServer(root, workspace);
     const clientOptions: LanguageClientOptions = {
-        // a module is served by its file too: VS Code's own Visual Basic (vb) and TeX languages claim .bas, .cls and .vbs, and a
-        // user may associate a module to another language.
-        documentSelector: [
-            ...Object.keys(ModuleFileExtensions).map(language => ({ scheme: "file", language })),
-            { scheme: "file", pattern: `**/*.{${Object.values(ModuleFileExtensions).flat().join(",")}}` },
-        ],
+        documentSelector: servedDocuments(),
         outputChannel: output,
         // the initialize request's rootUri and only workspace folder: the project folder, as --workspace says it.
         workspaceFolder: { uri: vscode.Uri.file(project.path), name: project.name, index: project.index },
@@ -384,7 +378,8 @@ class DebugAdapterFactory implements vscode.DebugAdapterDescriptorFactory {
         if (!root) {
             throw new Error(vscode.l10n.t("rdcore.platformRoot is not set."));
         }
-        if (!workspace) {
+        // with no folder open, the adapter runs the file a launch names (DebugConfigurations), and nothing else.
+        if (!workspace && !session.configuration.program) {
             throw new Error(vscode.l10n.t("Open the folder of an RDCore project (.rdproj) to debug it."));
         }
 
@@ -398,13 +393,27 @@ function stringsOnly(env: NodeJS.ProcessEnv): Record<string, string> {
     return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 }
 
-// F5 with no launch.json runs the program from its entry point.
+// F5 with no launch.json runs the program from its entry point. With no folder open, the program is the file in the editor, a project of its own.
 class DebugConfigurations implements vscode.DebugConfigurationProvider {
-    resolveDebugConfiguration(_folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration): vscode.DebugConfiguration {
+    resolveDebugConfiguration(_folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration): vscode.DebugConfiguration | undefined {
         if (!config.type && !config.request && !config.name) {
-            return { type: DebugAdapterId, request: "launch", name: vscode.l10n.t("Run the program (RDCore)") };
+            config = { type: DebugAdapterId, request: "launch", name: vscode.l10n.t("Run the program (RDCore)") };
         }
 
-        return config;
+        if (config.request !== "launch" || config.program || workspaceFolders().length > 0) {
+            return config;
+        }
+
+        // a run reads its file: the text of an editor that is not saved in a file is not run.
+        const document = vscode.window.activeTextEditor?.document;
+        if (document?.uri.scheme !== "file") {
+            void vscode.window.showErrorMessage(document?.isUntitled
+                ? vscode.l10n.t("Save the file to run it.")
+                : vscode.l10n.t("Open the folder of an RDCore project (.rdproj) to debug it."));
+            return undefined;
+        }
+
+        // the launch argument that names the file the program starts in (RDCore.SDK.Protocols RDCoreDebugAdapterLaunch.ProgramArgument).
+        return { ...config, program: document.uri.fsPath };
     }
 }

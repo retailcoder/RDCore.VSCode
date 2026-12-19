@@ -29,6 +29,43 @@ export const ModuleFileExtensions: Readonly<Record<string, readonly string[]>> =
     vbscript: ["vbs"],
 };
 
+/**
+ * The schemes of the documents the language server is given: a file, and a buffer the editor holds with no file behind it (untitled). A module that no
+ * project lists, of either scheme, is a project of its own on the server.
+ */
+export const ServedSchemes: readonly string[] = ["file", "untitled"];
+
+/** A document as the editor has it: the scheme and the path of its URI, and its language. */
+export interface EditorDocument {
+    readonly scheme: string;
+    readonly path: string;
+    readonly languageId: string;
+}
+
+/** A filter of the documents the language client gives the server (an LSP document filter). */
+export interface DocumentFilter {
+    readonly scheme: string;
+    readonly language?: string;
+    readonly pattern?: string;
+}
+
+/**
+ * The documents the language server is given, of each scheme it serves: those of a module language, and those whose file extension is a module's, as
+ * VS Code's own Visual Basic (vb) and TeX languages claim .bas, .cls and .vbs, and a user may associate a module to another language.
+ */
+export function servedDocuments(): DocumentFilter[] {
+    const pattern = `**/*.{${Object.values(ModuleFileExtensions).flat().join(",")}}`;
+    return ServedSchemes.flatMap(scheme => [...Object.keys(ModuleFileExtensions).map(language => ({ scheme, language })), { scheme, pattern }]);
+}
+
+/** Whether the language server is given a document: one of a scheme it serves, of a module language or with a module's file extension. */
+export function isServed(document: EditorDocument): boolean {
+    const name = document.path.split("/").pop() ?? "";
+    const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+    return ServedSchemes.includes(document.scheme)
+        && (document.languageId in ModuleFileExtensions || Object.values(ModuleFileExtensions).some(extensions => extensions.includes(extension)));
+}
+
 /** The type of debug adapter, as the DAP initialize request's adapterID says it. */
 export const DebugAdapterId = "rdcore";
 
@@ -215,13 +252,16 @@ export function prepareLanguageServer(platformRoot: string, workspaceFolder: str
     return { platformRoot: root, executable, args, cwd: path.dirname(executable), env: environment(root), pipeName };
 }
 
-/** How to start the debug adapter for a workspace folder: the language server's executable, with --dap --workspace <uri>. */
-export function prepareDebugAdapter(platformRoot: string, workspaceFolder: string): ProcessLaunch {
+/**
+ * How to start the debug adapter for a workspace folder: the language server's executable, with --dap --workspace <uri>. With no folder, --dap
+ * alone: the adapter starts on a scratch workspace of its own, to run the file a launch names (its program) as a project of its own.
+ */
+export function prepareDebugAdapter(platformRoot: string, workspaceFolder?: string): ProcessLaunch {
     const { root, executable } = findLanguageServer(platformRoot);
     return {
         platformRoot: root,
         executable,
-        args: [DebugAdapterSwitch, "--workspace", folderUri(workspaceFolder)],
+        args: workspaceFolder === undefined ? [DebugAdapterSwitch] : [DebugAdapterSwitch, "--workspace", folderUri(workspaceFolder)],
         cwd: path.dirname(executable),
         env: environment(root),
     };
