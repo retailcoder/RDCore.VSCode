@@ -30,7 +30,7 @@ Le serveur de langage dessert les modules des projets RD-VBA et VB6 : `.bas`, `.
 | Débogage | Exécution ou débogage du programme de l'espace de travail, points d'arrêt et points d'arrêt conditionnels, pas à pas, valeurs en ligne, console de débogage |
 | Outils pour l'assistant | Les outils de RDCore pour un assistant en mode agent, comme GitHub Copilot : diagnostics, symboles, définitions, références, correctifs et renommage |
 
-La coloration vient des jetons sémantiques du serveur de langage : l'extension n'a pas de grammaire TextMate.
+La coloration vient des jetons sémantiques du serveur de langage. En dessous, une petite grammaire TextMate marque les chaînes et les commentaires et rien d'autre : elle les colore avant que le serveur réponde, et indique à VS Code de ne pas fermer automatiquement un guillemet, une parenthèse ou un crochet tapé à l'intérieur.
 
 ## Installation
 
@@ -44,12 +44,12 @@ L'extension est publiée en [préversions](https://github.com/rubberduck-vba/RDC
 
 ### Installer l'extension
 
-Téléchargez le fichier `.vsix` de l'extension, `rdcore-vscode-<version>.vsix`, depuis les [publications](https://github.com/rubberduck-vba/RDCore.VSCode/releases) : par exemple `rdcore-vscode-0.1.1-alpha.vsix`. Le fichier `SHA256SUMS` qui l'accompagne permet de vérifier le téléchargement.
+Téléchargez le fichier `.vsix` de l'extension, `rdcore-vscode.vsix`, depuis les [publications](https://github.com/rubberduck-vba/RDCore.VSCode/releases). Le fichier `SHA256SUMS` qui l'accompagne permet de vérifier le téléchargement. Les noms de fichiers sont les mêmes à chaque version : téléchargez dans un dossier vide.
 
-Ensuite, dans VS Code, lancez **Extensions: Install from VSIX...** depuis la palette de commandes et choisissez le fichier, ou exécutez :
+Ensuite, dans VS Code, lancez **Extensions: Install from VSIX...** depuis la palette de commandes et choisissez le fichier, ou exécutez ceci dans le dossier où vous l'avez téléchargé :
 
 ```powershell
-code --install-extension rdcore-vscode-0.1.1-alpha.vsix
+code --install-extension rdcore-vscode.vsix
 ```
 
 VS Code affiche la version de l'extension sans le suffixe de la publication : `0.1.1` pour `0.1.1-alpha`. [Compiler à partir des sources](#compiler-à-partir-des-sources) explique comment produire le `.vsix` vous-même.
@@ -72,6 +72,24 @@ La racine de la plateforme est le dossier d'une archive de publication extraite,
 Quand le paramètre est absent, ou que le dossier n'est pas une plateforme, l'extension le dit, avec un bouton qui ouvre le paramètre. Un changement du paramètre redémarre le serveur de langage, et la commande **RDCore: Restart the Language Server** le redémarre en tout temps.
 
 Les paramètres de la plateforme sont aussi dans les paramètres de VS Code, sous **RDCore**, en catégories : Serveur, Mise en forme, Analyse, Indications dans le code, et Diagnostics pour l'extension de diagnostics. Un changement s'applique tout de suite, sans redémarrage, et la plateforme ne lit que ce que vous avez réglé : un paramètre que vous laissez tel quel garde la valeur de la plateforme. Les paramètres d'un dossier l'emportent sur ceux de l'espace de travail, qui l'emportent sur les vôtres. Les correctifs rapides qui désactivent un diagnostic ajoutent son code à `rdcore.analysis.disabledDiagnostics`, dans vos paramètres ou dans ceux de l'espace de travail.
+
+Pour le VBA et le VBScript, l'extension règle aussi la valeur par défaut de quelques paramètres de VS Code :
+
+| Paramètre | Défaut pour VBA et VBScript | Effet |
+|---|---|---|
+| `editor.formatOnType` | `true` | La touche Entrée est transmise au serveur de langage, qui met en forme pendant la frappe. |
+| `editor.autoClosingOvertype` | `always` | Taper le guillemet, la parenthèse ou le crochet fermant qui suit déjà le curseur passe par-dessus, peu importe qui l'a tapé. |
+| `editor.autoClosingDelete` | `always` | La touche Retour arrière dans une paire vide efface les deux caractères, peu importe qui les a tapés. |
+| `editor.quickSuggestions` | `offWhenInlineCompletions` dans le code, les commentaires et les chaînes (le défaut de VS Code pour le code) | Les suggestions s'ouvrent pendant la frappe, dans les commentaires aussi, où les annotations sont complétées. |
+
+Ces valeurs par défaut l'emportent sur les mêmes paramètres réglés pour tous les langages. Pour en changer une, réglez le paramètre pour le langage dans vos paramètres :
+
+```json
+{
+  "[vba]": { "editor.formatOnType": false },
+  "[vbscript]": { "editor.formatOnType": false }
+}
+```
 
 ## Ouvrir un espace de travail
 
@@ -167,7 +185,6 @@ Une publication se fait de l'une de deux façons. Poussez l'étiquette `v*`, et 
 - [Démarrer avec RDCore](https://rubberduck-vba.github.io/RDCore/getting-started.fr.html) : obtenir une plateforme, dans la documentation de RDCore
 - [RDCore](https://github.com/rubberduck-vba/RDCore) : la plateforme, son _runtime_ et son serveur de langage
 - [RDCore.HexIDE](https://github.com/rubberduck-vba/RDCore.HexIDE) : le module d'extension qui intègre RDCore à HexIDE
-- [Billets](https://github.com/rubberduck-vba/RDCore.VSCode/issues) : pour signaler un problème
 - [Code de conduite](https://github.com/rubberduck-vba/RDCore/blob/main/CODE_OF_CONDUCT.fr.md)
 - [Contribuer](https://github.com/rubberduck-vba/RDCore/blob/main/CONTRIBUTING.md) : ouvert aux individus selon le [CLA de RDCore](https://github.com/rubberduck-vba/RDCore/blob/main/CLA.fr.md), une seule signature pour tous les dépôts de RDCore; les contributions corporatives sont prévues
 
