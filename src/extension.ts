@@ -10,7 +10,7 @@ import {
     ServerOptions,
     StreamInfo,
 } from "vscode-languageclient/node";
-import { savedWhenItCreatesAFile } from "./edits";
+import { type EditedFiles, applyThenSave } from "./edits";
 import {
     DebugAdapterId,
     PlatformRootEnvironmentVariable,
@@ -210,6 +210,19 @@ function workspaceFolders(): WorkspaceFolderEntry[] {
         .map(folder => ({ path: folder.uri.fsPath, name: folder.name, index: folder.index }));
 }
 
+function openDocument(uri: string): vscode.TextDocument | undefined {
+    const wanted = vscode.Uri.parse(uri).toString();
+    return vscode.workspace.textDocuments.find(document => document.uri.toString() === wanted);
+}
+
+// a save that can't write the file answers false: VS Code has told the user why, and the file stays unsaved.
+const editedFiles: EditedFiles = {
+    savesRefactorings: () => vscode.workspace.getConfiguration("files").get<boolean>("refactoring.autoSave") === true,
+    isUnsaved: uri => openDocument(uri)?.isDirty === true,
+    save: async uri => openDocument(uri)?.save(),
+    saveFailed: (uri, error) => output.appendLine(`${uri} was not saved: ${(error as Error).message}`),
+};
+
 async function start(): Promise<void> {
     const root = platformRoot();
     const project = projectWorkspaceFolder(workspaceFolders());
@@ -254,7 +267,7 @@ async function start(): Promise<void> {
                 },
                 // the settings are not sent with the notification (they would be every default too): the server asks for what is set.
                 didChangeConfiguration: (_sections, next) => next(undefined),
-                handleApplyEdit: (params, next) => next(savedWhenItCreatesAFile(params), CancellationToken.None),
+                handleApplyEdit: (params, next) => applyThenSave(params, edit => next(edit, CancellationToken.None), editedFiles),
             },
         },
     };
