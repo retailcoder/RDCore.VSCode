@@ -15,9 +15,10 @@ const port = { edit: { documentChanges: [rename, text("Board.rdform"), create, t
 // runs an edit, and what it put off: what happened, in its order. The callback given last runs after those put off before it.
 async function run(params, { answer = { applied: true }, unsaved = [], on = true, save = () => Promise.resolve(true) } = {}) {
     const happened = [];
+    const dirty = new Set(unsaved.map(uriOf));
     const files = {
         savesRefactorings: () => on,
-        isUnsaved: uri => unsaved.some(name => uriOf(name) === uri),
+        isUnsaved: uri => dirty.has(uri),
         save: uri => {
             happened.push(`save ${uri.split("/").at(-1)}`);
             return save(uri);
@@ -27,6 +28,8 @@ async function run(params, { answer = { applied: true }, unsaved = [], on = true
     const next = async given => {
         assert.equal(given, params, "the edit is given as the server sent it");
         happened.push("applied");
+        // the edit leaves each file whose text it writes unsaved.
+        params.edit.documentChanges.forEach(change => change.textDocument && dirty.add(change.textDocument.uri));
         return answer;
     };
     const answered = await applyThenSave(params, next, files);
