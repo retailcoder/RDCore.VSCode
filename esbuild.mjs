@@ -18,6 +18,7 @@ const contexts = await Promise.all([
     esbuild.context({ ...common, entryPoints: ["src/extension.ts"], outfile: "dist/extension.js", external: ["vscode"] }),
     esbuild.context({ ...common, entryPoints: ["src/launch.ts"], outfile: "out/launch.js" }),
     esbuild.context({ ...common, entryPoints: ["src/settings.ts"], outfile: "out/settings.js" }),
+    esbuild.context({ ...common, entryPoints: ["src/edits.ts"], outfile: "out/edits.js" }),
 ]);
 
 if (watch) {

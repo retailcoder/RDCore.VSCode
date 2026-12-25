@@ -1,6 +1,7 @@
 import { ChildProcess, spawn } from "node:child_process";
 import * as vscode from "vscode";
 import {
+    CancellationToken,
     LanguageClient,
     LanguageClientOptions,
     Location as LspLocation,
@@ -9,6 +10,7 @@ import {
     ServerOptions,
     StreamInfo,
 } from "vscode-languageclient/node";
+import { savedWhenItCreatesAFile } from "./edits";
 import {
     DebugAdapterId,
     PlatformRootEnvironmentVariable,
@@ -252,6 +254,7 @@ async function start(): Promise<void> {
                 },
                 // the settings are not sent with the notification (they would be every default too): the server asks for what is set.
                 didChangeConfiguration: (_sections, next) => next(undefined),
+                handleApplyEdit: (params, next) => next(savedWhenItCreatesAFile(params), CancellationToken.None),
             },
         },
     };
