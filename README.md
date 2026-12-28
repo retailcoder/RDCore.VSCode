@@ -28,6 +28,7 @@ The language server serves the modules of RD-VBA and VB6 projects: `.bas`, `.cls
 | Analysis | Diagnostics with code actions (quick fixes and refactorings), code lenses, semantic highlighting |
 | Refactoring | Rename by binding, and the platform's refactorings as code actions |
 | Debugging | Running or debugging the workspace's program, breakpoints and conditional breakpoints, stepping, inline values, the debug console |
+| Forms | A designer for the `.xaml` of an RDForms form, beside its text: see [Designing a form](#designing-a-form) |
 | Assistant tools | RDCore's tools for an assistant in agent mode, such as GitHub Copilot: diagnostics, symbols, definitions, references, fixes and rename |
 
 Highlighting comes from the language server's semantic tokens. Under them, a small TextMate grammar marks strings and comments and nothing else: it colours them before the server answers, and tells VS Code not to pair a quote, a parenthesis or a bracket typed inside one.
@@ -109,6 +110,38 @@ The extension opens `.bas` and `.cls` files as VBA and `.vbs` files as VBScript 
 ```
 
 A class or form module opens with its header folded: its `VERSION` line, its designer block and its leading `Attribute` lines. VS Code shows the header's first line followed by "…". The extension sets `editor.foldingImportsByDefault` for VBA; set it to `false` in your settings to open modules unfolded.
+
+## Designing a form
+
+An RDForms form is two files side by side: a `.rdform` module and a `.xaml` document. To open the document in the designer, use the **Open the Form Designer** button in the title bar of either file, the **RDCore: Open the Form Designer** command, or **Reopen Editor With...** on the `.xaml`. A `.xaml` file still opens as text, because other frameworks use that extension too.
+
+The platform draws the form, so the picture shows the controls as RDForms draws them. No code of the form runs. What you can do depends on the platform:
+
+| Platform | What the designer does |
+|---|---|
+| RDCore v0.7.1-alpha or earlier | It says that the platform can't show a form. |
+| One that shows forms | The picture, the list of the form's controls, and the properties of the ones you select, read-only. |
+| One that edits them too | Moving, resizing, adding and deleting controls, changing their properties, and going to their code. |
+
+- **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
+- **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
+- **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
+- **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
+- **Code:** double-click a control to go to its event handler. The platform writes the handler when the module has none.
+
+When the platform edits forms, the keys on the picture are:
+
+| Key | What it does |
+|---|---|
+| Tab, Shift+Tab | Selects the next control, or the one before |
+| Arrow keys | Move the selection along the grid |
+| Ctrl and an arrow key | Move it by one pixel |
+| Shift and an arrow key | Resize the control |
+| Enter | Goes to the control's event handler |
+| Delete | Deletes the selection |
+| Esc | Gives up a drag, or goes to the list of controls |
+
+**Snap to grid** turns the grid off. To rename a control, rename it in the code.
 
 ## Debugging
 
