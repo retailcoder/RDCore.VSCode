@@ -51,8 +51,7 @@ export class Editing {
         this.deleteButton = this.button(strings.delete, () => this.delete());
         this.toolbar = el("div", { class: "toolbar", role: "toolbar", "aria-label": strings.designer },
             el("label", {}, grid, strings.snap),
-            this.deleteButton,
-            this.button(strings.goToCode, () => this.openHandler()));
+            this.deleteButton);
         this.toolbox = el("aside", { class: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
 
         surface.append(this.handles, this.rubber, this.measure);

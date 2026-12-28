@@ -169,7 +169,6 @@ export type PageStrings = Readonly<Record<
     | "toolHint"
     | "snap"
     | "delete"
-    | "goToCode"
     | "reset"
     | "keys", string>>;
 

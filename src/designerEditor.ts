@@ -155,8 +155,12 @@ class FormFiles implements vscode.Disposable {
 }
 
 // a platform registers only the requests it answers: one it doesn't know is a later platform's.
+function isUnknownRequest(error: unknown): boolean {
+    return (error as { code?: unknown }).code === ErrorCodes.MethodNotFound;
+}
+
 function problemOf(error: unknown): string {
-    return (error as { code?: unknown }).code === ErrorCodes.MethodNotFound
+    return isUnknownRequest(error)
         ? vscode.l10n.t("This version of the RDCore platform can't do that yet. Install a later one.")
         : vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message);
 }
@@ -324,8 +328,17 @@ class Designer {
     }
 
     // the procedure that handles a control's event, which the platform writes when the module has none.
+    // a platform that doesn't open handlers yet leaves a double-click without effect.
     private async openHandler(control: ControlId | null): Promise<void> {
-        const result = await this.platform.request<HandlerResult>(HandlerMethod, { uri: this.document.uri.toString(), text: this.document.getText(), control, event: null });
+        let result: HandlerResult;
+        try {
+            result = await this.platform.request<HandlerResult>(HandlerMethod, { uri: this.document.uri.toString(), text: this.document.getText(), control, event: null });
+        } catch (error) {
+            if (isUnknownRequest(error)) {
+                return;
+            }
+            throw error;
+        }
         if (result.problem !== null || !result.uri || !result.position) {
             this.post({ type: "problem", problem: result.problem });
             return;
@@ -496,8 +509,7 @@ function pageStrings(): PageStrings {
         toolHint: vscode.l10n.t("{0}: drag it onto the form, or choose it and draw it there. Double-click, or press Enter, to add it at once."),
         snap: vscode.l10n.t("Snap to grid"),
         delete: vscode.l10n.t("Delete"),
-        goToCode: vscode.l10n.t("Go to the Code"),
         reset: vscode.l10n.t("Reset {0} to its default"),
-        keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Enter goes to its code, Delete removes it, and Escape goes to the list of controls."),
+        keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),
     };
 }

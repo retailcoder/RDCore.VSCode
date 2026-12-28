@@ -119,14 +119,13 @@ La plateforme dessine le formulaire : l'image montre donc les contrôles comme R
 
 | Plateforme | Ce que fait le concepteur |
 |---|---|
-| RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, change leurs propriétés et va à leur code. |
+| RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, et change leurs propriétés. |
 | Une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
 
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
-- **Code :** double-cliquez sur un contrôle pour aller à son gestionnaire d'événement. La plateforme écrit le gestionnaire quand le module n'en a pas.
 
 Les touches sur l'image sont :
 
@@ -136,7 +135,6 @@ Les touches sur l'image sont :
 | Flèches | Déplacent la sélection le long de la grille |
 | Ctrl et une flèche | La déplacent d'un pixel |
 | Maj et une flèche | Redimensionnent le contrôle |
-| Entrée | Va au gestionnaire d'événement du contrôle |
 | Suppr | Supprime la sélection |
 | Échap | Abandonne un glissement, ou va à la liste des contrôles |
 

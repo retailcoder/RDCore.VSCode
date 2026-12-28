@@ -119,14 +119,13 @@ The platform draws the form, so the picture shows the controls as RDForms draws 
 
 | Platform | What the designer does |
 |---|---|
-| RDCore v0.7.2-alpha or later | Shows the picture, the list of the form's controls and the properties of the ones you select. Moves, resizes, adds and deletes controls, changes their properties and goes to their code. |
+| RDCore v0.7.2-alpha or later | Shows the picture, the list of the form's controls and the properties of the ones you select. Moves, resizes, adds and deletes controls, and changes their properties. |
 | An earlier version | It says that the platform can't show a form. |
 
 - **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
 - **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
-- **Code:** double-click a control to go to its event handler. The platform writes the handler when the module has none.
 
 The keys on the picture are:
 
@@ -136,7 +135,6 @@ The keys on the picture are:
 | Arrow keys | Move the selection along the grid |
 | Ctrl and an arrow key | Move it by one pixel |
 | Shift and an arrow key | Resize the control |
-| Enter | Goes to the control's event handler |
 | Delete | Deletes the selection |
 | Esc | Gives up a drag, or goes to the list of controls |
 
