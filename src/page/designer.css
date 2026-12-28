@@ -1,0 +1,84 @@
+/* every colour is the theme's: light, dark and high contrast. The form's own colours are in its picture. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; margin: 0; padding: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: var(--vscode-font-size) var(--vscode-font-family); }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+.toolbar button { padding: 3px 8px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
+.toolbar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.problem { padding: 6px 8px; color: var(--vscode-inputValidation-infoForeground, inherit); background: var(--vscode-inputValidation-infoBackground); border-bottom: 1px solid var(--vscode-inputValidation-infoBorder); }
+.errors { max-height: 20%; margin: 0; padding: 4px 8px; overflow: auto; list-style: none; }
+.link { padding: 0; color: var(--vscode-textLink-foreground); background: none; border: 0; text-align: start; cursor: pointer; }
+
+.body { display: flex; flex: 1; min-height: 0; }
+.canvas { flex: 1; min-width: 0; padding: 16px; overflow: auto; }
+.surface { position: relative; outline: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); user-select: none; }
+.surface.selected { outline: 2px solid var(--vscode-focusBorder); }
+.surface img { display: block; }
+.box { position: absolute; }
+/* a line has no height or no width: some room around it takes the mouse. */
+.box.thin::before { position: absolute; inset: -4px; content: ""; }
+.box:hover { outline: 1px dashed var(--vscode-focusBorder); }
+.box.selected { outline: 1px solid var(--vscode-focusBorder); }
+.box.last { outline-width: 2px; }
+
+.side { display: flex; flex-direction: column; width: 280px; min-width: 200px; border-inline-start: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
+.field { display: flex; align-items: center; gap: 8px; padding: 6px 8px 0; }
+.field select { flex: 1; min-width: 0; }
+.field label { min-width: 48px; }
+select, input { min-height: 22px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, transparent)); }
+.properties { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.properties h2 { margin: 8px; font-size: inherit; overflow-wrap: anywhere; }
+.rows { flex: 1; overflow: auto; }
+.rows dl { margin: 0; }
+.rows p { margin: 0 8px 8px; }
+.category { position: sticky; top: 0; z-index: 1; padding: 3px 8px; font-weight: 600; background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background)); }
+.property { display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 1px 8px; }
+.property:focus-within, .property:focus { background: var(--vscode-list-hoverBackground); }
+.property .name { flex: 0 0 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.property .value { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.property.changed .value, .property.changed input, .property.changed select { font-weight: 600; }
+.description { min-height: 4.5em; max-height: 25%; padding: 6px 8px; overflow: auto; border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+.property input, .property select { flex: 1; width: 0; min-width: 0; }
+.reset { padding: 0 4px; background: none; border: 0; cursor: pointer; }
+
+.toolbox { width: 150px; overflow: auto; border-inline-end: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
+.toolbox h2 { margin: 8px; font-size: inherit; }
+.tool { display: block; width: 100%; padding: 4px 8px 4px 16px; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; background: none; border: 1px solid transparent; cursor: grab; touch-action: none; }
+.tool:hover { background: var(--vscode-list-hoverBackground); }
+.tool[aria-pressed="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); border-color: var(--vscode-contrastActiveBorder, transparent); }
+.toolbar label { display: flex; align-items: center; gap: 4px; }
+.toolbar button:disabled { opacity: .5; cursor: default; }
+
+.surface.drawing, .surface.drawing .box { cursor: crosshair; }
+.box.carried { z-index: 2; opacity: .85; }
+.handles { position: absolute; z-index: 3; pointer-events: none; }
+.handle { position: absolute; width: 8px; height: 8px; margin: -4px; background: var(--vscode-editor-background); border: 1px solid var(--vscode-focusBorder); pointer-events: auto; touch-action: none; }
+.drawing .handle { pointer-events: none; }
+.handle.n, .handle.s { left: 50%; cursor: ns-resize; }
+.handle.e, .handle.w { top: 50%; cursor: ew-resize; }
+.handle.nw, .handle.w, .handle.sw { left: 0; }
+.handle.ne, .handle.e, .handle.se { left: 100%; }
+.handle.nw, .handle.n, .handle.ne { top: 0; }
+.handle.sw, .handle.s, .handle.se { top: 100%; }
+.handle.nw, .handle.se { cursor: nwse-resize; }
+.handle.ne, .handle.sw { cursor: nesw-resize; }
+.handles.flat :is(.n, .s), .handles.narrow :is(.e, .w) { display: none; }
+/* the form's corner stays where it is. */
+.handles.form :is(.nw, .n, .ne, .w, .sw) { display: none; }
+.rubber { position: absolute; z-index: 3; border: 1px dashed var(--vscode-focusBorder); pointer-events: none; }
+.measure { position: absolute; z-index: 4; padding: 1px 6px; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px solid var(--vscode-editorHoverWidget-border); white-space: nowrap; pointer-events: none; }
+.ghost { position: fixed; z-index: 5; padding: 1px 4px; overflow: hidden; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px dashed var(--vscode-focusBorder); opacity: .85; pointer-events: none; }
+.ghost.refused { opacity: .4; }
+
+/* beside the text, there is no room for three columns: the toolbox stays beside the form, and the properties go under them. */
+@media (max-width: 640px) {
+  .body { flex-wrap: wrap; align-content: stretch; }
+  .canvas { flex-basis: 0; height: 55%; }
+  .side { flex: 0 0 100%; min-width: 0; height: 45%; border-inline-start: 0; border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+  .description { min-height: 3em; }
+  .toolbox { width: 120px; height: 55%; }
+}

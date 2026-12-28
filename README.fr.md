@@ -28,6 +28,7 @@ Le serveur de langage dessert les modules des projets RD-VBA et VB6 : `.bas`, `.
 | Analyse | Diagnostics avec actions de code (correctifs rapides et refactorisations), lentilles de code, coloration sémantique |
 | Refactorisation | Renommage selon les liaisons, et les refactorisations de la plateforme en actions de code |
 | Débogage | Exécution ou débogage du programme de l'espace de travail, points d'arrêt et points d'arrêt conditionnels, pas à pas, valeurs en ligne, console de débogage |
+| Formulaires | Un concepteur pour le `.xaml` d'un formulaire RDForms, à côté de son texte : voir [Concevoir un formulaire](#concevoir-un-formulaire) |
 | Outils pour l'assistant | Les outils de RDCore pour un assistant en mode agent, comme GitHub Copilot : diagnostics, symboles, définitions, références, correctifs et renommage |
 
 La coloration vient des jetons sémantiques du serveur de langage. En dessous, une petite grammaire TextMate marque les chaînes et les commentaires et rien d'autre : elle les colore avant que le serveur réponde, et indique à VS Code de ne pas fermer automatiquement un guillemet, une parenthèse ou un crochet tapé à l'intérieur.
@@ -109,6 +110,35 @@ L'extension ouvre les fichiers `.bas` et `.cls` comme du VBA et les fichiers `.v
 ```
 
 Un module de classe ou de formulaire s'ouvre avec son en-tête replié : sa ligne `VERSION`, son bloc de concepteur et ses lignes `Attribute` de tête. VS Code affiche la première ligne de l'en-tête suivie de « … ». L'extension règle `editor.foldingImportsByDefault` pour le VBA; réglez-le à `false` dans vos paramètres pour ouvrir les modules dépliés.
+
+## Concevoir un formulaire
+
+Un formulaire RDForms est fait de deux fichiers côte à côte : un module `.rdform` et un document `.xaml`. Pour ouvrir le document dans le concepteur, utilisez le bouton **Ouvrir le concepteur de formulaires** dans la barre de titre de l'un ou l'autre, la commande **RDCore: Ouvrir le concepteur de formulaires**, ou **Reopen Editor With...** sur le `.xaml`. Un fichier `.xaml` s'ouvre toujours comme du texte, car d'autres cadres d'applications utilisent aussi cette extension.
+
+La plateforme dessine le formulaire : l'image montre donc les contrôles comme RDForms les dessine. Aucun code du formulaire ne s'exécute. Ce que vous pouvez faire dépend de la plateforme :
+
+| Plateforme | Ce que fait le concepteur |
+|---|---|
+| RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, et change leurs propriétés. |
+| Une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
+
+- **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
+- **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
+- **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
+- **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
+
+Les touches sur l'image sont :
+
+| Touche | Effet |
+|---|---|
+| Tab, Maj+Tab | Sélectionne le contrôle suivant, ou le précédent |
+| Flèches | Déplacent la sélection le long de la grille |
+| Ctrl et une flèche | La déplacent d'un pixel |
+| Maj et une flèche | Redimensionnent le contrôle |
+| Suppr | Supprime la sélection |
+| Échap | Abandonne un glissement, ou va à la liste des contrôles |
+
+Décochez **Aligner sur la grille** pour désactiver la grille. Pour renommer un contrôle, renommez-le dans le code.
 
 ## Déboguer
 

@@ -115,7 +115,7 @@ test("every text of package.json is given in English and in French", () => {
 // the texts the extension shows at run time (vscode.l10n.t) are given in French too, and each says what the English one says of the same arguments.
 test("every text the extension shows at run time is given in French", () => {
     assert.equal(packageJson.l10n, "./l10n", "package.json names the folder of the texts");
-    const source = fs.readdirSync(path.join(here, "..", "src")).map(file => fs.readFileSync(path.join(here, "..", "src", file), "utf8")).join("\n");
+    const source = fs.readdirSync(path.join(here, "..", "src")).filter(file => file.endsWith(".ts")).map(file => fs.readFileSync(path.join(here, "..", "src", file), "utf8")).join("\n");
     const shown = [...source.matchAll(/vscode\.l10n\.t\(\s*"((?:[^"\\]|\\.)*)"/g)].map(match => JSON.parse(`"${match[1]}"`));
     assert.ok(shown.length > 0, "the extension shows texts of its own");
 

@@ -1,0 +1,515 @@
+// The form designer: a custom editor of a form's .xaml, whose text stays the only truth. The platform draws the form and answers what is on it; the page
+// (src/page) shows it. Nothing here knows a rule of RDForms.
+import { randomBytes } from "node:crypto";
+import * as vscode from "vscode";
+import { ErrorCodes, LSPErrorCodes, type WorkspaceEdit } from "vscode-languageclient/node";
+import {
+    type ControlId,
+    type EditAction,
+    type EditResult,
+    type FormControl,
+    type FromPage,
+    type HandlerResult,
+    type PageStrings,
+    type PropertiesResult,
+    type SelectedPage,
+    type ShowResult,
+    type TextPosition,
+    type TextRange,
+    type ToPage,
+    type ToolboxResult,
+    EditMethod,
+    EditingVersion,
+    HandlerMethod,
+    PreviewVersion,
+    PropertiesMethod,
+    ShowMethod,
+    ToolboxMethod,
+    controlAt,
+    controlsOn,
+    keyOf,
+    otherHalf,
+    withPage,
+} from "./designer";
+
+const ViewType = "rdcore.formDesigner";
+
+// the context keys of the title bars' buttons (package.json): the files that are a form's, and whether the designer is on the active form.
+const FormFilesContext = "rdcore.formFiles";
+
+/** The language server, as the designer uses it. */
+export interface DesignerPlatform {
+    /** The designer's version the server announces, 0 on an older platform; "starting" before it answers, and nothing when no server runs. */
+    version(): number | "starting" | undefined;
+    request<T>(method: string, params: unknown): Promise<T>;
+    /** Applies an edit of the server's, of several files. */
+    applyEdit(edit: WorkspaceEdit): Promise<boolean>;
+    /** The URI the server gave, as VS Code has it. */
+    uriOf(uri: string): vscode.Uri;
+    readonly onDidChange: vscode.Event<void>;
+    log(message: string): void;
+}
+
+export function registerDesigner(context: vscode.ExtensionContext, platform: DesignerPlatform): void {
+    const forms = new FormFiles();
+    context.subscriptions.push(
+        forms,
+        vscode.window.registerCustomEditorProvider(ViewType, {
+            resolveCustomTextEditor: (document, panel) => {
+                new Designer(context.extensionUri, document, panel, platform);
+            },
+        }, { supportsMultipleEditorsPerDocument: true }),
+        vscode.commands.registerCommand("rdcore.openFormDesigner", (uri?: vscode.Uri) => openDesigner(uri)),
+        vscode.commands.registerCommand("rdcore.openFormText", async (uri?: vscode.Uri) => {
+            const document = uri ?? activeFile();
+            if (document) {
+                await showText(document);
+            }
+        }),
+    );
+}
+
+function activeFile(): vscode.Uri | undefined {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    return input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom ? input.uri : undefined;
+}
+
+async function exists(uri: vscode.Uri): Promise<boolean> {
+    try {
+        await vscode.workspace.fs.stat(uri);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+// a form is two files side by side, a .rdform module and a .xaml document: whichever is given, its document, or nothing when the other isn't there.
+async function formDocument(uri: vscode.Uri): Promise<vscode.Uri | undefined> {
+    const other = otherHalf(uri.path);
+    if (!other) {
+        return undefined;
+    }
+    const otherUri = uri.with({ path: other });
+    return (await exists(otherUri)) ? (/\.xaml$/i.test(uri.path) ? uri : otherUri) : undefined;
+}
+
+// opens the designer of the file given (a title bar's button) or of the one in the active editor, and asks which form otherwise.
+async function openDesigner(uri?: vscode.Uri): Promise<void> {
+    const file = uri ?? activeFile();
+    const document = (file && (await formDocument(file))) ?? (await pickForm());
+    if (document) {
+        await vscode.commands.executeCommand("vscode.openWith", document, ViewType);
+    }
+}
+
+async function pickForm(): Promise<vscode.Uri | undefined> {
+    const modules = await vscode.workspace.findFiles("**/*.rdform");
+    const documents = (await Promise.all(modules.map(formDocument))).filter(document => document !== undefined);
+    if (documents.length === 0) {
+        void vscode.window.showInformationMessage(vscode.l10n.t("RDCore: the open folders have no RDForms form (a .rdform file with a .xaml file beside it)."));
+        return undefined;
+    }
+
+    const items = documents.map(document => ({ label: vscode.workspace.asRelativePath(document), document }));
+    items.sort((a, b) => a.label.localeCompare(b.label));
+    return (await vscode.window.showQuickPick(items, { placeHolder: vscode.l10n.t("Choose the form to open in the designer") }))?.document;
+}
+
+// the form's text beside the designer, or in the other group where it is open already, with a position or a range of it selected.
+async function showText(uri: vscode.Uri, range?: vscode.Range): Promise<void> {
+    const designers = vscode.window.tabGroups.activeTabGroup;
+    const open = vscode.window.tabGroups.all.find(group =>
+        group !== designers && group.tabs.some(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri.toString()));
+    await vscode.window.showTextDocument(uri, { viewColumn: open?.viewColumn ?? vscode.ViewColumn.Beside, selection: range });
+}
+
+// the files of the open tabs that are a form's, for the title bars' button: a .xaml of another framework doesn't get it.
+class FormFiles implements vscode.Disposable {
+    private readonly known = new Set<string>();
+    private readonly subscriptions = [
+        vscode.window.tabGroups.onDidChangeTabs(() => void this.refresh()),
+        vscode.workspace.onDidCreateFiles(() => void this.refresh()),
+        vscode.workspace.onDidDeleteFiles(() => void this.refresh()),
+        vscode.workspace.onDidRenameFiles(() => void this.refresh()),
+    ];
+
+    constructor() {
+        void this.refresh();
+    }
+
+    dispose(): void {
+        this.subscriptions.forEach(subscription => subscription.dispose());
+    }
+
+    private async refresh(): Promise<void> {
+        const tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs);
+        const uris = tabs.map(tab => tab.input).filter(input => input instanceof vscode.TabInputText).map(input => input.uri);
+        const forms = await Promise.all(uris.map(async uri => ((await formDocument(uri)) ? uri.toString() : undefined)));
+        const found = new Set(forms.filter(uri => uri !== undefined));
+        if (found.size !== this.known.size || [...found].some(uri => !this.known.has(uri))) {
+            this.known.clear();
+            found.forEach(uri => this.known.add(uri));
+            await vscode.commands.executeCommand("setContext", FormFilesContext, [...found]);
+        }
+    }
+}
+
+// a platform registers only the requests it answers: one it doesn't know is a later platform's.
+function isUnknownRequest(error: unknown): boolean {
+    return (error as { code?: unknown }).code === ErrorCodes.MethodNotFound;
+}
+
+function problemOf(error: unknown): string {
+    return isUnknownRequest(error)
+        ? vscode.l10n.t("This version of the RDCore platform can't do that yet. Install a later one.")
+        : vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message);
+}
+
+function rangeOf(range: TextRange): vscode.Range {
+    return new vscode.Range(positionOf(range.start), positionOf(range.end));
+}
+
+function positionOf(position: TextPosition): vscode.Position {
+    return new vscode.Position(position.line, position.character);
+}
+
+/** One designer open on a form's document. */
+class Designer {
+    private readonly subscriptions: vscode.Disposable[] = [];
+    private pages: SelectedPage[] = [];
+    private selection: readonly ControlId[] = [];
+    private controls: readonly FormControl[] = [];
+    private controlsVersion = -1;
+    private scale = 1;
+    private ready = false;
+    private disposed = false;
+    // what the user does is done in its order: each action is asked against the text the one before it left.
+    private acting: Promise<void> = Promise.resolve();
+    private readonly showing = new Latest(() => inTurn(this.document.uri.toString(), () => this.show()), error => this.failed(error));
+    private readonly describing = new Latest(() => this.describe(), error => this.failed(error));
+
+    constructor(
+        private readonly extensionUri: vscode.Uri,
+        private readonly document: vscode.TextDocument,
+        private readonly panel: vscode.WebviewPanel,
+        private readonly platform: DesignerPlatform,
+    ) {
+        const { webview } = panel;
+        webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist")] };
+        this.subscriptions.push(
+            webview.onDidReceiveMessage((message: FromPage) => void this.receive(message)),
+            vscode.workspace.onDidChangeTextDocument(event => {
+                if (event.document === document && event.contentChanges.length > 0) {
+                    this.refresh();
+                }
+            }),
+            vscode.window.onDidChangeTextEditorSelection(event => this.textSelected(event)),
+            platform.onDidChange(() => {
+                this.announce();
+                this.refresh();
+            }),
+        );
+        panel.onDidDispose(() => {
+            this.disposed = true;
+            this.subscriptions.forEach(subscription => subscription.dispose());
+        });
+        webview.html = this.html();
+    }
+
+    private post(message: ToPage): void {
+        if (!this.disposed) {
+            void this.panel.webview.postMessage(message);
+        }
+    }
+
+    private async receive(message: FromPage): Promise<void> {
+        switch (message.type) {
+            case "ready":
+                this.ready = true;
+                this.scale = message.scale;
+                this.announce();
+                this.refresh();
+                break;
+            case "scale":
+                this.scale = message.scale;
+                this.showing.ask();
+                break;
+            case "select":
+                this.selection = message.controls;
+                this.describing.ask();
+                if (message.reveal) {
+                    this.revealInText(message.controls.at(-1));
+                }
+                break;
+            case "page":
+                this.pages = withPage(this.pages, message.control, message.page);
+                this.showing.ask();
+                break;
+            case "edit":
+                this.act(() => this.edit(message.id, message.action));
+                break;
+            case "handler":
+                this.act(() => this.openHandler(message.control));
+                break;
+            case "openText":
+                await showText(this.document.uri, message.at ? new vscode.Range(positionOf(message.at), positionOf(message.at)) : undefined);
+                break;
+        }
+    }
+
+    // draws the form again, and reads the selection's properties again: the text changed, or the platform came or went.
+    private refresh(): void {
+        if (this.ready) {
+            this.showing.ask();
+            this.describing.ask();
+        }
+    }
+
+    private act(action: () => Promise<void>): void {
+        this.acting = this.acting.then(action).catch(error => this.failed(error));
+    }
+
+    private get canEdit(): boolean {
+        const version = this.platform.version();
+        return typeof version === "number" && version >= EditingVersion;
+    }
+
+    // tells the page whether the platform edits forms, and what its toolbox has.
+    private announce(): void {
+        const { canEdit } = this;
+        if (!this.ready) {
+            return;
+        }
+
+        this.post({ type: "platform", canEdit });
+        if (canEdit) {
+            this.act(async () => {
+                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, {});
+                this.post({ type: "toolbox", classes });
+            });
+        }
+    }
+
+    // the page is always answered: it shows no new picture until it is.
+    private async edit(id: number, action: EditAction): Promise<void> {
+        let select: readonly ControlId[] = [];
+        let problem: string | null;
+        try {
+            ({ select, problem } = await this.change(action));
+        } catch (error) {
+            this.platform.log(`The form designer's edit failed: ${(error as Error).message}`);
+            problem = problemOf(error);
+        }
+
+        this.post({ type: "edited", id, version: this.document.version, select, problem });
+        if (problem) {
+            // the list of properties goes back to what the text says.
+            this.describing.ask();
+        }
+    }
+
+    private async change(action: EditAction): Promise<{ select: readonly ControlId[]; problem: string | null }> {
+        // an answer to a text that changed meanwhile, by typing beside the designer, is asked again.
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const { version } = this.document;
+            const result = await this.platform.request<EditResult>(EditMethod, { uri: this.document.uri.toString(), text: this.document.getText(), action });
+            if (this.document.version !== version) {
+                continue;
+            }
+            if (result.problem !== null || result.edits.length === 0) {
+                return result;
+            }
+
+            const edit = new vscode.WorkspaceEdit();
+            edit.set(this.document.uri, result.edits.map(({ range, newText }) => vscode.TextEdit.replace(rangeOf(range), newText)));
+            return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text.") };
+        }
+        return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
+    }
+
+    // the procedure that handles a control's event, which the platform writes when the module has none.
+    // a platform that doesn't open handlers yet leaves a double-click without effect.
+    private async openHandler(control: ControlId | null): Promise<void> {
+        let result: HandlerResult;
+        try {
+            result = await this.platform.request<HandlerResult>(HandlerMethod, { uri: this.document.uri.toString(), text: this.document.getText(), control, event: null });
+        } catch (error) {
+            if (isUnknownRequest(error)) {
+                return;
+            }
+            throw error;
+        }
+        if (result.problem !== null || !result.uri || !result.position) {
+            this.post({ type: "problem", problem: result.problem });
+            return;
+        }
+        if (result.edit && !(await this.platform.applyEdit(result.edit as WorkspaceEdit))) {
+            this.post({ type: "problem", problem: vscode.l10n.t("VS Code didn't change the form's code.") });
+            return;
+        }
+
+        const at = positionOf(result.position);
+        await vscode.window.showTextDocument(this.platform.uriOf(result.uri), { selection: new vscode.Range(at, at) });
+    }
+
+    // why the platform can't show the form now, in a sentence, or nothing when it can.
+    private async unavailable(): Promise<string | undefined> {
+        if (!(await formDocument(this.document.uri))) {
+            return vscode.l10n.t("This .xaml file has no .rdform file beside it, so it isn't an RDForms form.");
+        }
+
+        const version = this.platform.version();
+        return version === undefined ? vscode.l10n.t("The language server isn't running. Open the folder of an RDCore project (.rdproj), and check the rdcore.platformRoot setting.")
+            : version === "starting" ? vscode.l10n.t("The language server is starting…")
+            : version < PreviewVersion ? vscode.l10n.t("This version of the RDCore platform can't show a form. Install a later one to see this form here.")
+            : undefined;
+    }
+
+    private async show(): Promise<void> {
+        const problem = await this.unavailable();
+        if (problem) {
+            this.post({ type: "problem", problem });
+            return;
+        }
+
+        const { version } = this.document;
+        const result = await this.platform.request<ShowResult>(ShowMethod, { uri: this.document.uri.toString(), text: this.document.getText(), scale: this.scale, pages: this.pages });
+        this.controls = controlsOn(result.controls);
+        this.controlsVersion = version;
+        this.post({ type: "shown", version, result });
+    }
+
+    private async describe(): Promise<void> {
+        if (await this.unavailable()) {
+            return;
+        }
+
+        const controls = this.selection;
+        const result = await this.platform.request<PropertiesResult>(PropertiesMethod, { uri: this.document.uri.toString(), text: this.document.getText(), controls });
+        this.post({ type: "properties", controls, result });
+    }
+
+    private failed(error: unknown): void {
+        // the text the platform was asked about is no longer the latest: the last picture stays, and the latest text's follows.
+        if ((error as { code?: unknown }).code === LSPErrorCodes.ContentModified) {
+            return;
+        }
+
+        this.platform.log(`The form designer's request failed: ${(error as Error).message}`);
+        this.post({ type: "problem", problem: problemOf(error) });
+    }
+
+    // choosing a control shows its lines in the text beside it, when it is open: the designer keeps the focus.
+    private revealInText(control: ControlId | undefined): void {
+        const range = this.controls.find(other => control && keyOf(other.control) === keyOf(control))?.range;
+        if (!range || this.controlsVersion !== this.document.version) {
+            return;
+        }
+
+        for (const editor of vscode.window.visibleTextEditors.filter(editor => editor.document === this.document)) {
+            const lines = rangeOf(range);
+            editor.selection = new vscode.Selection(lines.start, lines.end);
+            editor.revealRange(lines, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+        }
+    }
+
+    // the user's own move in the text chooses the control there; a selection made by a program (revealInText) has no such kind.
+    private textSelected(event: vscode.TextEditorSelectionChangeEvent): void {
+        const byUser = event.kind === vscode.TextEditorSelectionChangeKind.Mouse || event.kind === vscode.TextEditorSelectionChangeKind.Keyboard;
+        if (event.textEditor.document !== this.document || !byUser || this.controlsVersion !== this.document.version) {
+            return;
+        }
+
+        const control = controlAt(this.controls, event.selections[0].active);
+        if (control) {
+            this.post({ type: "select", control: control.control });
+        }
+    }
+
+    // the page takes nothing from another origin, and no text of the form: what it shows comes in messages, and the page writes it as text.
+    private html(): string {
+        const { webview } = this.panel;
+        const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, "dist", name)).toString();
+        const nonce = randomBytes(16).toString("base64");
+        const strings = JSON.stringify(pageStrings()).replace(/</g, "\\u003c");
+        return `<!DOCTYPE html>
+<html lang="${vscode.env.language}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="${file("designer.css")}">
+</head>
+<body>
+<script type="application/json" id="strings">${strings}</script>
+<script nonce="${nonce}" src="${file("designer.js")}"></script>
+</body>
+</html>`;
+    }
+}
+
+// the platform gives up on drawing a form when it is asked for the same document again: two designers open on one form take turns.
+const turns = new Map<string, Promise<void>>();
+
+function inTurn(document: string, run: () => Promise<void>): Promise<void> {
+    const mine = (turns.get(document) ?? Promise.resolve()).then(run);
+    const settled = mine.catch(() => {}).then(() => {
+        if (turns.get(document) === settled) {
+            turns.delete(document);
+        }
+    });
+    turns.set(document, settled);
+    return mine;
+}
+
+/** A request whose answer only matters for the latest state: one runs at a time, and one more follows when it was asked for meanwhile. */
+class Latest {
+    private running = false;
+    private wanted = false;
+
+    constructor(private readonly run: () => Promise<void>, private readonly failed: (error: unknown) => void) {}
+
+    ask(): void {
+        this.wanted = true;
+        if (!this.running) {
+            void this.loop();
+        }
+    }
+
+    private async loop(): Promise<void> {
+        this.running = true;
+        while (this.wanted) {
+            this.wanted = false;
+            try {
+                await this.run();
+            } catch (error) {
+                this.failed(error);
+            }
+        }
+        this.running = false;
+    }
+}
+
+// the page's own strings, in VS Code's language.
+function pageStrings(): PageStrings {
+    return {
+        form: vscode.l10n.t("Form"),
+        controls: vscode.l10n.t("Controls of the form"),
+        control: vscode.l10n.t("Control"),
+        page: vscode.l10n.t("Page"),
+        properties: vscode.l10n.t("Properties"),
+        severalControls: vscode.l10n.t("{0} controls"),
+        severalValues: vscode.l10n.t("several values"),
+        notShown: vscode.l10n.t("{0} (not shown)"),
+        drawing: vscode.l10n.t("Drawing the form…"),
+        errorAt: vscode.l10n.t("Line {0}: {1}"),
+        errors: vscode.l10n.t("Errors in the document"),
+        designer: vscode.l10n.t("Form designer"),
+        toolbox: vscode.l10n.t("Toolbox"),
+        toolHint: vscode.l10n.t("{0}: drag it onto the form, or choose it and draw it there. Double-click, or press Enter, to add it at once."),
+        snap: vscode.l10n.t("Snap to grid"),
+        delete: vscode.l10n.t("Delete"),
+        reset: vscode.l10n.t("Reset {0} to its default"),
+        keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),
+    };
+}

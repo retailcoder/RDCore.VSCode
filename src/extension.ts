@@ -8,8 +8,11 @@ import {
     Position as LspPosition,
     Range as LspRange,
     ServerOptions,
+    State,
     StreamInfo,
 } from "vscode-languageclient/node";
+import { designerVersion } from "./designer";
+import { type DesignerPlatform, registerDesigner } from "./designerEditor";
 import { type EditedFiles, applyThenSave } from "./edits";
 import {
     DebugAdapterId,
@@ -53,6 +56,30 @@ let server: ChildProcess | undefined;
 let output: vscode.LogOutputChannel;
 // the settings package.json contributes, which are the ones a user changes in VS Code's settings.
 let contributed: ContributedSetting[] = [];
+// the language server's state, for the form designer: starting, then the designer's version it announces, and nothing when no server runs.
+let designer: ReturnType<DesignerPlatform["version"]>;
+const designerChanged = new vscode.EventEmitter<void>();
+
+function setDesigner(state: typeof designer): void {
+    if (designer !== state) {
+        designer = state;
+        designerChanged.fire();
+    }
+}
+
+const designerPlatform: DesignerPlatform = {
+    version: () => designer,
+    request: async (method, params) => {
+        if (!client) {
+            throw new Error(vscode.l10n.t("The language server isn't running."));
+        }
+        return client.sendRequest(method, params);
+    },
+    applyEdit: async edit => vscode.workspace.applyEdit(await client!.protocol2CodeConverter.asWorkspaceEdit(edit)),
+    uriOf,
+    onDidChange: designerChanged.event,
+    log: message => output.appendLine(message),
+};
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     output = vscode.window.createOutputChannel(ClientName, { log: true });
@@ -80,12 +107,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }),
         vscode.workspace.onDidChangeWorkspaceFolders(() => mcpServers.refresh()),
     );
+    registerDesigner(context, designerPlatform);
 
     // the editor also activates the extension to list its MCP servers (onMcpCollection), in any workspace: the language server starts for
     // an RDCore project, or once a module is opened, a file or an untitled buffer.
     if (hasRDCoreWork()) {
         void offerToKeepEncoding();
-        await start();
+        // not awaited: VS Code holds the extension's commands and its form designer back until the activation ends, and the designer says the
+        // server is starting.
+        void start();
     } else {
         const waiting = vscode.workspace.onDidOpenTextDocument(document => {
             if (isModule(document)) {
@@ -274,9 +304,12 @@ async function start(): Promise<void> {
 
     client = new LanguageClient(ClientId, ClientName, serverOptions, clientOptions);
     client.onRequest(ListSettingValueMethod, (change: ListSettingValueParams) => listSettingValue(change));
+    client.onDidChangeState(({ newState }) => setDesigner(newState === State.Running ? designerVersion(client?.initializeResult?.capabilities)
+        : newState === State.Starting ? "starting" : undefined));
     try {
         await client.start();
     } catch (error) {
+        setDesigner(undefined);
         output.appendLine(`The language server did not start: ${(error as Error).message}`);
         void vscode.window.showErrorMessage(vscode.l10n.t("RDCore: the language server did not start: {0}", (error as Error).message));
         return;
@@ -318,6 +351,7 @@ async function startServer(root: string, workspace: string): Promise<StreamInfo>
 async function stop(): Promise<void> {
     const current = client;
     client = undefined;
+    setDesigner(undefined);
     if (current) {
         try {
             await current.stop(10_000);

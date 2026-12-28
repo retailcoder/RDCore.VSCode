@@ -1,0 +1,135 @@
+// The list of the selection's properties, by category, with the description of the one that has the focus. On a platform that edits, each value has
+// its editor; what the value may be is the platform's to say.
+import { type ControlId, type FormProperty, type PageStrings, type PropertiesResult, keyOf } from "../designer";
+import { el, format } from "./dom";
+
+type SetProperty = (controls: readonly ControlId[], property: string, value: string | null) => void;
+
+export class PropertyList {
+    private readonly title = el("h2");
+    private readonly rows = el("div", { class: "rows" });
+    private readonly description = el("div", { class: "description", id: "property-description" });
+    readonly element = el("section", { class: "properties" }, this.title, this.rows, this.description);
+    private canEdit = false;
+    private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
+    // the field whose text the user is changing: the list is not made again under it.
+    private typing: HTMLElement | undefined;
+
+    constructor(private readonly strings: PageStrings, private readonly set: SetProperty) {
+        this.rows.addEventListener("focusin", event => this.describe(event.target));
+        this.rows.addEventListener("click", event => this.describe(event.target));
+        this.rows.addEventListener("input", event => (this.typing = event.target as HTMLElement));
+        this.rows.addEventListener("change", () => (this.typing = undefined));
+        this.rows.addEventListener("focusout", () => {
+            if (this.typing) {
+                this.typing = undefined;
+                // the focus is where it goes by then.
+                setTimeout(() => this.draw());
+            }
+        });
+    }
+
+    enable(canEdit: boolean): void {
+        this.canEdit = canEdit;
+        this.draw();
+    }
+
+    show(controls: readonly ControlId[], result: PropertiesResult): void {
+        const other = this.last?.controls.map(keyOf).join("\n") !== controls.map(keyOf).join("\n");
+        this.last = { controls, result };
+        if (other) {
+            this.typing = undefined;
+        }
+        this.draw();
+    }
+
+    private draw(): void {
+        if (!this.last || this.typing) {
+            return;
+        }
+
+        const { controls, result: { properties, problem } } = this.last;
+        const only = controls.length === 1 ? keyOf(controls[0]) : undefined;
+        this.title.textContent = controls.length === 0 ? this.strings.form : only ?? format(this.strings.severalControls, controls.length);
+
+        const categories = Map.groupBy(properties, property => property.category);
+        const focused = this.rows.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>(".property")?.dataset.name : undefined;
+        const { scrollTop } = this.rows;
+        this.rows.replaceChildren(...[...categories].map(([category, ones]) =>
+            el("div", { role: "group", "aria-label": category }, el("div", { class: "category" }, category), ...ones.map(property => this.row(controls, property)))));
+        if (problem) {
+            this.rows.prepend(el("p", { role: "status" }, problem));
+        }
+        this.rows.scrollTop = scrollTop;
+        const again = focused === undefined ? undefined : [...this.rows.querySelectorAll<HTMLElement>(".property")].find(row => row.dataset.name === focused);
+        this.description.textContent = again?.dataset.description ?? "";
+        const field = again?.querySelector<HTMLElement>("input, select") ?? again;
+        field?.focus();
+        if (field instanceof HTMLInputElement) {
+            field.select();
+        }
+    }
+
+    private row(controls: readonly ControlId[], property: FormProperty): HTMLElement {
+        const canSet = this.canEdit && !property.isReadOnly && property.editor !== "none";
+        const row = el("div", { class: "property" }, el("span", { class: "name", title: property.name }, property.name));
+        row.classList.toggle("changed", !property.isDefault);
+        row.dataset.name = property.name;
+        row.dataset.description = property.description;
+        if (!canSet) {
+            row.append(el("span", { class: "value", title: property.display ?? property.value ?? undefined }, property.display ?? property.value ?? el("em", {}, this.strings.severalValues)));
+            row.tabIndex = 0;
+            row.setAttribute("aria-describedby", "property-description");
+            return row;
+        }
+
+        const field = this.field(property);
+        field.setAttribute("aria-label", property.name);
+        field.setAttribute("aria-describedby", "property-description");
+        field.addEventListener("change", () => this.set(controls, property.name, field.value));
+        row.append(field, ...field.querySelectorAll("datalist"));
+        if (!property.isDefault) {
+            const label = format(this.strings.reset, property.name);
+            const reset = el("button", { type: "button", class: "reset", "aria-label": label, title: label }, "↺");
+            reset.addEventListener("click", () => this.set(controls, property.name, null));
+            row.append(reset);
+        }
+        return row;
+    }
+
+    private field(property: FormProperty): HTMLInputElement | HTMLSelectElement {
+        const { choices, editor, value } = property;
+        if ((editor === "choice" || editor === "yesNo") && choices.length > 0) {
+            const select = el("select", {}, ...choices.map(choice => new Option(choice.label, choice.value)));
+            // a value the platform doesn't list, as one written by hand, shows as it is, and several values as none.
+            if (value !== null && !choices.some(choice => choice.value === value)) {
+                select.prepend(new Option(value, value));
+            }
+            if (value === null) {
+                select.selectedIndex = -1;
+            } else {
+                select.value = value;
+            }
+            return select;
+        }
+
+        const list = `choices-${property.name}`;
+        const input = el("input", {
+            type: "text", spellcheck: "false", inputmode: editor === "number" ? "decimal" : undefined, list: choices.length > 0 ? list : undefined,
+            placeholder: value === null ? this.strings.severalValues : undefined,
+        });
+        input.value = property.display ?? value ?? "";
+        if (choices.length > 0) {
+            const options = el("datalist", { id: list }, ...choices.map(choice => new Option(choice.label, choice.value)));
+            input.append(options);
+        }
+        return input;
+    }
+
+    private describe(target: EventTarget | null): void {
+        const row = (target as HTMLElement | null)?.closest<HTMLElement>(".property");
+        if (row) {
+            this.description.textContent = row.dataset.description ?? "";
+        }
+    }
+}
