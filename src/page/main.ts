@@ -237,10 +237,7 @@ export class Page {
         if (controls.map(keyOf).join("\n") !== this.idsOf(this.selection).map(keyOf).join("\n")) {
             return;
         }
-        this.properties.show(controls, result.properties);
-        if (result.problem) {
-            this.say(result.problem);
-        }
+        this.properties.show(controls, result);
     }
 
     private nameOf(control: FormControl): string {

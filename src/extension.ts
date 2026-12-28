@@ -113,7 +113,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // an RDCore project, or once a module is opened, a file or an untitled buffer.
     if (hasRDCoreWork()) {
         void offerToKeepEncoding();
-        await start();
+        // not awaited: VS Code holds the extension's commands and its form designer back until the activation ends, and the designer says the
+        // server is starting.
+        void start();
     } else {
         const waiting = vscode.workspace.onDidOpenTextDocument(document => {
             if (isModule(document)) {

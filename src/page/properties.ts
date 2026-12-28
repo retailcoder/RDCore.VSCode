@@ -1,6 +1,6 @@
 // The list of the selection's properties, by category, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
-import { type ControlId, type FormProperty, type PageStrings, keyOf } from "../designer";
+import { type ControlId, type FormProperty, type PageStrings, type PropertiesResult, keyOf } from "../designer";
 import { el, format } from "./dom";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null) => void;
@@ -11,7 +11,7 @@ export class PropertyList {
     private readonly description = el("div", { class: "description", id: "property-description" });
     readonly element = el("section", { class: "properties" }, this.title, this.rows, this.description);
     private canEdit = false;
-    private last: { controls: readonly ControlId[]; properties: readonly FormProperty[] } | undefined;
+    private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
     // the field whose text the user is changing: the list is not made again under it.
     private typing: HTMLElement | undefined;
 
@@ -34,9 +34,9 @@ export class PropertyList {
         this.draw();
     }
 
-    show(controls: readonly ControlId[], properties: readonly FormProperty[]): void {
+    show(controls: readonly ControlId[], result: PropertiesResult): void {
         const other = this.last?.controls.map(keyOf).join("\n") !== controls.map(keyOf).join("\n");
-        this.last = { controls, properties };
+        this.last = { controls, result };
         if (other) {
             this.typing = undefined;
         }
@@ -48,7 +48,7 @@ export class PropertyList {
             return;
         }
 
-        const { controls, properties } = this.last;
+        const { controls, result: { properties, problem } } = this.last;
         const only = controls.length === 1 ? keyOf(controls[0]) : undefined;
         this.title.textContent = controls.length === 0 ? this.strings.form : only ?? format(this.strings.severalControls, controls.length);
 
@@ -57,6 +57,9 @@ export class PropertyList {
         const { scrollTop } = this.rows;
         this.rows.replaceChildren(...[...categories].map(([category, ones]) =>
             el("div", { role: "group", "aria-label": category }, el("div", { class: "category" }, category), ...ones.map(property => this.row(controls, property)))));
+        if (problem) {
+            this.rows.prepend(el("p", { role: "status" }, problem));
+        }
         this.rows.scrollTop = scrollTop;
         const again = focused === undefined ? undefined : [...this.rows.querySelectorAll<HTMLElement>(".property")].find(row => row.dataset.name === focused);
         this.description.textContent = again?.dataset.description ?? "";
