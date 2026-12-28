@@ -2,10 +2,14 @@
 // (src/page) shows it. Nothing here knows a rule of RDForms.
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import type { WorkspaceEdit } from "vscode-languageclient/node";
 import {
     type ControlId,
+    type EditAction,
+    type EditResult,
     type FormControl,
     type FromPage,
+    type HandlerResult,
     type PageStrings,
     type PropertiesResult,
     type SelectedPage,
@@ -13,9 +17,14 @@ import {
     type TextPosition,
     type TextRange,
     type ToPage,
+    type ToolboxResult,
+    EditMethod,
+    EditingVersion,
+    HandlerMethod,
     PreviewVersion,
     PropertiesMethod,
     ShowMethod,
+    ToolboxMethod,
     controlAt,
     keyOf,
     otherHalf,
@@ -32,6 +41,10 @@ export interface DesignerPlatform {
     /** The designer's version the server announces, 0 on an older platform; "starting" before it answers, and nothing when no server runs. */
     version(): number | "starting" | undefined;
     request<T>(method: string, params: unknown): Promise<T>;
+    /** Applies an edit of the server's, of several files. */
+    applyEdit(edit: WorkspaceEdit): Promise<boolean>;
+    /** The URI the server gave, as VS Code has it. */
+    uriOf(uri: string): vscode.Uri;
     readonly onDidChange: vscode.Event<void>;
     log(message: string): void;
 }
@@ -158,6 +171,8 @@ class Designer {
     private scale = 1;
     private ready = false;
     private disposed = false;
+    // what the user does is done in its order: each action is asked against the text the one before it left.
+    private acting: Promise<void> = Promise.resolve();
     private readonly showing = new Latest(() => this.show(), error => this.failed(error));
     private readonly describing = new Latest(() => this.describe(), error => this.failed(error));
 
@@ -177,7 +192,10 @@ class Designer {
                 }
             }),
             vscode.window.onDidChangeTextEditorSelection(event => this.textSelected(event)),
-            platform.onDidChange(() => this.refresh()),
+            platform.onDidChange(() => {
+                this.announce();
+                this.refresh();
+            }),
         );
         panel.onDidDispose(() => {
             this.disposed = true;
@@ -197,6 +215,7 @@ class Designer {
             case "ready":
                 this.ready = true;
                 this.scale = message.scale;
+                this.announce();
                 this.refresh();
                 break;
             case "scale":
@@ -214,6 +233,12 @@ class Designer {
                 this.pages = withPage(this.pages, message.control, message.page);
                 this.showing.ask();
                 break;
+            case "edit":
+                this.act(() => this.edit(message.id, message.action));
+                break;
+            case "handler":
+                this.act(() => this.openHandler(message.control));
+                break;
             case "openText":
                 await showText(this.document.uri, message.at ? new vscode.Range(positionOf(message.at), positionOf(message.at)) : undefined);
                 break;
@@ -226,6 +251,84 @@ class Designer {
             this.showing.ask();
             this.describing.ask();
         }
+    }
+
+    private act(action: () => Promise<void>): void {
+        this.acting = this.acting.then(action).catch(error => this.failed(error));
+    }
+
+    private get canEdit(): boolean {
+        const version = this.platform.version();
+        return typeof version === "number" && version >= EditingVersion;
+    }
+
+    // tells the page whether the platform edits forms, and what its toolbox has.
+    private announce(): void {
+        const { canEdit } = this;
+        if (!this.ready) {
+            return;
+        }
+
+        this.post({ type: "platform", canEdit });
+        if (canEdit) {
+            this.act(async () => {
+                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, {});
+                this.post({ type: "toolbox", classes });
+            });
+        }
+    }
+
+    // the page is always answered: it shows no new picture until it is.
+    private async edit(id: number, action: EditAction): Promise<void> {
+        let select: readonly ControlId[] = [];
+        let problem: string | null;
+        try {
+            ({ select, problem } = await this.change(action));
+        } catch (error) {
+            this.platform.log(`The form designer's edit failed: ${(error as Error).message}`);
+            problem = vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message);
+        }
+
+        this.post({ type: "edited", id, version: this.document.version, select, problem });
+        if (problem) {
+            // the list of properties goes back to what the text says.
+            this.describing.ask();
+        }
+    }
+
+    private async change(action: EditAction): Promise<{ select: readonly ControlId[]; problem: string | null }> {
+        // an answer to a text that changed meanwhile, by typing beside the designer, is asked again.
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const { version } = this.document;
+            const result = await this.platform.request<EditResult>(EditMethod, { uri: this.document.uri.toString(), text: this.document.getText(), action });
+            if (this.document.version !== version) {
+                continue;
+            }
+            if (result.problem !== null || result.edits.length === 0) {
+                return result;
+            }
+
+            const edit = new vscode.WorkspaceEdit();
+            edit.set(this.document.uri, result.edits.map(({ range, newText }) => vscode.TextEdit.replace(rangeOf(range), newText)));
+            return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text.") };
+        }
+        return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
+    }
+
+    // the procedure that handles a control's event, which the platform writes when the module has none.
+    private async openHandler(control: ControlId | null): Promise<void> {
+        const result = await this.platform.request<HandlerResult>(HandlerMethod, { uri: this.document.uri.toString(), text: this.document.getText(), control, event: null });
+        if (result.problem !== null || !result.uri || !result.position) {
+            this.post({ type: "problem", problem: result.problem });
+            return;
+        }
+        if (result.edit && !(await this.platform.applyEdit(result.edit as WorkspaceEdit))) {
+            this.post({ type: "problem", problem: vscode.l10n.t("VS Code didn't change the form's code.") });
+            return;
+        }
+
+        const at = positionOf(result.position);
+        await vscode.window.showTextDocument(this.platform.uriOf(result.uri), { selection: new vscode.Range(at, at) });
     }
 
     // why the platform can't show the form now, in a sentence, or nothing when it can.
@@ -361,5 +464,13 @@ function pageStrings(): PageStrings {
         drawing: vscode.l10n.t("Drawing the form…"),
         errorAt: vscode.l10n.t("Line {0}: {1}"),
         errors: vscode.l10n.t("Errors in the document"),
+        designer: vscode.l10n.t("Form designer"),
+        toolbox: vscode.l10n.t("Toolbox"),
+        toolHint: vscode.l10n.t("{0}: drag it onto the form, or choose it and draw it there. Double-click, or press Enter, to add it at once."),
+        snap: vscode.l10n.t("Snap to grid"),
+        delete: vscode.l10n.t("Delete"),
+        goToCode: vscode.l10n.t("Go to the Code"),
+        reset: vscode.l10n.t("Reset {0} to its default"),
+        keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Enter goes to its code, Delete removes it, and Escape goes to the list of controls."),
     };
 }

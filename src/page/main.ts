@@ -1,8 +1,9 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type FormControl, type FromPage, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, keyOf } from "../designer";
+import { type ControlId, type EditAction, type FormControl, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, keyOf } from "../designer";
 import { el, format, setAttributes } from "./dom";
-import { ancestorsOf, byKey } from "./layout";
+import { Editing, setBox } from "./editing";
+import { ancestorsOf, byKey, withMoves } from "./layout";
 import { PropertyList } from "./properties";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void; getState(): unknown; setState(state: unknown): void };
@@ -17,11 +18,23 @@ export class Page {
     readonly surface = el("div", { class: "surface", role: "listbox", "aria-label": strings.controls, "aria-multiselectable": "true", tabindex: 0 }, this.image);
     readonly canvas = el("div", { class: "canvas" }, this.surface);
     readonly body = el("div", { class: "body" }, this.canvas);
-    readonly properties = new PropertyList(strings);
+    readonly properties = new PropertyList(strings, (controls, property, value) => this.edit({ kind: "set", controls, property, value }));
     controls: readonly FormControl[] = [];
     all: ReadonlyMap<string, FormControl> = new Map();
     /** The keys of the selected controls, the last chosen at the end; none is the form itself. */
     selection: string[] = [];
+    readonly editing: Editing;
+
+    // the last picture's controls, which an edit the platform refused goes back to: `controls` has the moves it was asked for already.
+    private drawn: readonly FormControl[] = [];
+    // a picture that came during a drag, or while an edit was on its way, waits: it would put the boxes back where they were.
+    private holds = 0;
+    private waiting: { version: number; result: ShowResult } | undefined;
+    // the text's version after the last edit: a picture of the text before it is never shown.
+    private newest = 0;
+    private lastEdit = 0;
+    // what the last edit selects, once a picture has it.
+    private toSelect: readonly string[] | undefined;
 
     private readonly boxes = new Map<string, HTMLElement>();
     private readonly problem = el("div", { class: "problem", role: "status" }, strings.drawing);
@@ -50,6 +63,7 @@ export class Page {
 
         const state = editor.getState() as { selection?: string[] } | undefined;
         this.selection = state?.selection ?? [];
+        this.editing = new Editing(this);
     }
 
     post(message: FromPage): void {
@@ -72,6 +86,7 @@ export class Page {
     /** Selects controls, none for the form, and asks for their properties; a control on a page that isn't shown has its page shown. */
     choose(keys: readonly string[], { reveal = true, focus = false } = {}): void {
         this.selection = [...keys];
+        this.toSelect = undefined;
         editor.setState({ selection: this.selection });
         this.post({ type: "select", controls: this.idsOf(keys), reveal });
         const last = this.selected().at(-1);
@@ -94,7 +109,79 @@ export class Page {
         }
     }
 
-    show(result: ShowResult): void {
+    /** Keeps what is shown until as many calls of release: a drag has begun, or an edit is on its way. */
+    hold(): void {
+        this.holds++;
+    }
+
+    release(): void {
+        this.holds--;
+        this.showWaiting();
+    }
+
+    shown(version: number, result: ShowResult): void {
+        this.waiting = { version, result };
+        this.showWaiting();
+    }
+
+    private showWaiting(): void {
+        const { waiting } = this;
+        if (waiting && this.holds === 0) {
+            this.waiting = undefined;
+            if (waiting.version >= this.newest) {
+                this.show(waiting.result);
+            }
+        }
+    }
+
+    /** Asks the platform for an edit. What a move changes is shown at once. */
+    edit(action: EditAction): void {
+        this.hold();
+        this.toSelect = undefined;
+        if (action.kind === "place") {
+            this.controls = withMoves(this.controls, action.moves);
+            this.all = byKey(this.controls);
+        }
+        this.post({ type: "edit", id: ++this.lastEdit, action });
+    }
+
+    edited(id: number, version: number, select: readonly ControlId[], problem: string | null): void {
+        // the answer to an edit of this page's as it was before VS Code hid it and made it again.
+        if (id > this.lastEdit) {
+            return;
+        }
+
+        this.newest = Math.max(this.newest, version);
+        this.say(problem);
+        if (problem) {
+            this.controls = this.drawn;
+            this.all = byKey(this.controls);
+            this.place([]);
+        } else if (id === this.lastEdit) {
+            this.toSelect = select.map(keyOf);
+        }
+        this.release();
+    }
+
+    /** Draws the boxes where moves put them, with what is in a container that moves; no move puts each back in its place. */
+    place(moves: readonly Move[]): void {
+        const controls = withMoves(this.controls, moves);
+        for (const control of controls) {
+            const box = this.boxes.get(keyOf(control.control));
+            if (box) {
+                setBox(box, control.bounds);
+            }
+        }
+        const last = this.selection.at(-1);
+        this.editing.drawHandles(controls.find(control => keyOf(control.control) === last)?.bounds ?? moves.find(move => move.control === null));
+    }
+
+    /** Leaves the form for the list of its controls. */
+    leave(): void {
+        this.controlList.focus();
+    }
+
+    private show(result: ShowResult): void {
         this.say(result.problem);
         this.errors.replaceChildren(...result.errors.map(({ range, message }) => {
             const button = el("button", { type: "button", class: "link" }, format(strings.errorAt, range.start.line + 1, message));
@@ -115,12 +202,16 @@ export class Page {
         this.surface.style.width = `${width}px`;
         this.surface.style.height = `${height}px`;
         this.surface.hidden = false;
-        this.controls = result.controls;
+        this.controls = this.drawn = result.controls;
         this.all = byKey(result.controls);
         const kept = this.selection.filter(key => this.all.has(key));
         this.drawBoxes();
         this.drawList();
-        if (kept.length !== this.selection.length) {
+        const { toSelect } = this;
+        this.toSelect = undefined;
+        if (toSelect?.length && toSelect.every(key => this.all.has(key)) && toSelect.join("\n") !== this.selection.join("\n")) {
+            this.choose(toSelect, { focus: this.surface.contains(document.activeElement) || document.activeElement === document.body });
+        } else if (kept.length !== this.selection.length) {
             this.choose(kept, { reveal: false });
         } else {
             this.drawSelection();
@@ -172,21 +263,11 @@ export class Page {
             }
             setAttributes(box, { "aria-label": this.nameOf(control), title: this.nameOf(control) });
             box.classList.toggle("stand-in", control.standIn !== null);
-            this.placeBox(key, control.bounds);
+            setBox(box, control.bounds);
             if (previous.nextElementSibling !== box) {
                 previous.after(box);
             }
             previous = box;
-        }
-    }
-
-    placeBox(key: string, { left, top, width, height }: FormControl["bounds"]): void {
-        const style = this.boxes.get(key)?.style;
-        if (style) {
-            style.left = `${left}px`;
-            style.top = `${top}px`;
-            style.width = `${width}px`;
-            style.height = `${height}px`;
         }
     }
 
@@ -214,6 +295,8 @@ export class Page {
         if (this.selection.length > 1) {
             this.controlList.selectedIndex = -1;
         }
+
+        this.editing.drawHandles();
 
         const control = this.withPages();
         this.pageRow.hidden = !control;
@@ -246,6 +329,10 @@ export class Page {
 const page = new Page();
 
 page.surface.addEventListener("click", event => {
+    if (page.editing.tookClick()) {
+        return;
+    }
+
     const key = page.keyAt(event.target);
     if (key === undefined) {
         page.choose([], { focus: true });
@@ -265,8 +352,18 @@ page.surface.addEventListener("keydown", event => {
 
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
+        case "platform":
+            page.editing.enable(data.canEdit);
+            page.properties.enable(data.canEdit);
+            break;
+        case "toolbox":
+            page.editing.showToolbox(data.classes);
+            break;
         case "shown":
-            page.show(data.result);
+            page.shown(data.version, data.result);
+            break;
+        case "edited":
+            page.edited(data.id, data.version, data.select, data.problem);
             break;
         case "problem":
             page.say(data.problem);

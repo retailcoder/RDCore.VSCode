@@ -130,6 +130,19 @@ export interface EditResult {
     readonly problem: string | null;
 }
 
+export interface ToolboxResult {
+    readonly classes: readonly ToolboxClass[];
+}
+
+/** Where a handler is, and the edit that writes it when the module has none. */
+export interface HandlerResult {
+    readonly uri: string | null;
+    readonly position: TextPosition | null;
+    // an LSP WorkspaceEdit, which the language client applies.
+    readonly edit: object | null;
+    readonly problem: string | null;
+}
+
 /** The page's own words, in VS Code's language; {0} is a place for a value. */
 export type PageStrings = Readonly<Record<
     | "form"
@@ -142,7 +155,15 @@ export type PageStrings = Readonly<Record<
     | "notShown"
     | "drawing"
     | "errorAt"
-    | "errors", string>>;
+    | "errors"
+    | "designer"
+    | "toolbox"
+    | "toolHint"
+    | "snap"
+    | "delete"
+    | "goToCode"
+    | "reset"
+    | "keys", string>>;
 
 /** What the page asks of the editor. */
 export type FromPage =

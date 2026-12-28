@@ -64,6 +64,37 @@ export function moved(lead: FormControl, others: readonly FormControl[], by: Poi
     return others.map(({ control, bounds }) => ({ control, ...bounds, left: bounds.left + dx, top: bounds.top + dy }));
 }
 
+/** The controls once some have moved, with what is inside a container that moved. */
+export function withMoves(controls: readonly FormControl[], moves: readonly Move[]): readonly FormControl[] {
+    if (moves.length === 0) {
+        return controls;
+    }
+
+    const all = byKey(controls);
+    const byControl = new Map(moves.map(move => [keyOf(move.control), move]));
+    return controls.map(control => {
+        const move = byControl.get(keyOf(control.control));
+        if (move) {
+            const { left, top, width, height } = move;
+            const inside = control.inside && { left: control.inside.left + left - control.bounds.left, top: control.inside.top + top - control.bounds.top };
+            return { ...control, bounds: { left, top, width, height }, inside };
+        }
+
+        const container = ancestorsOf(control, all).find(other => byControl.has(keyOf(other.control)));
+        if (!container) {
+            return control;
+        }
+        const to = byControl.get(keyOf(container.control))!;
+        const [dx, dy] = [to.left - container.bounds.left, to.top - container.bounds.top];
+        const { bounds, inside } = control;
+        return {
+            ...control,
+            bounds: { ...bounds, left: bounds.left + dx, top: bounds.top + dy },
+            inside: inside && { left: inside.left + dx, top: inside.top + dy },
+        };
+    });
+}
+
 /** The box a handle dragged by a distance leaves: the sides the handle holds follow the mouse, on the grid, and the others stay. */
 export function resized(bounds: Bounds, handle: Handle, by: Point, origin: Point, grid: number): Bounds {
     let { left, top } = bounds;

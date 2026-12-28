@@ -75,6 +75,8 @@ const designerPlatform: DesignerPlatform = {
         }
         return client.sendRequest(method, params);
     },
+    applyEdit: async edit => vscode.workspace.applyEdit(await client!.protocol2CodeConverter.asWorkspaceEdit(edit)),
+    uriOf,
     onDidChange: designerChanged.event,
     log: message => output.appendLine(message),
 };

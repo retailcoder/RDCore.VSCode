@@ -1,0 +1,501 @@
+// Editing on the page: moves and sizes by mouse and keys, the toolbox, delete. The page moves boxes by itself while the user drags; the platform is
+// asked once, when they let go, and decides what the text becomes.
+import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type ToolboxClass, keyOf } from "../designer";
+import { el, format, setAttributes } from "./dom";
+import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, movable, moved, originOf, resized, snap, step, touched } from "./layout";
+import type { Page } from "./main";
+
+// how far the mouse goes before a press is a drag.
+const DragDistance = 4;
+
+/** What a drag does: called with the distance from where it began. */
+interface Drag {
+    readonly from: Point;
+    move(by: Point, event: PointerEvent): void;
+    drop(by: Point, event: PointerEvent): void;
+    /** Puts back what the drag showed. */
+    end(): void;
+}
+
+export class Editing {
+    private canEdit = false;
+    private snapping = true;
+    private armed: ToolboxClass | undefined;
+    private drag: Drag | undefined;
+    private dragging = false;
+    // the moves the arrow keys made since the last one the platform was asked for.
+    private stepped: readonly Move[] | undefined;
+
+    private readonly tools = el("div", { class: "tools" });
+    private readonly toolbox: HTMLElement;
+    private readonly toolbar: HTMLElement;
+    private readonly deleteButton: HTMLButtonElement;
+    private readonly handles = el("div", { class: "handles", "aria-hidden": "true" }, ...Handles.map(handle => {
+        const element = el("div", { class: `handle ${handle}` });
+        element.dataset.handle = handle;
+        return element;
+    }));
+    private readonly rubber = el("div", { class: "rubber" });
+    private readonly measure = el("div", { class: "measure" });
+    private readonly ghost = el("div", { class: "ghost" });
+
+    constructor(private readonly page: Page) {
+        const { strings, surface } = page;
+        const grid = el("input", { type: "checkbox", checked: true });
+        grid.addEventListener("change", () => (this.snapping = grid.checked));
+        this.deleteButton = this.button(strings.delete, () => this.delete());
+        this.toolbar = el("div", { class: "toolbar", role: "toolbar", "aria-label": strings.designer },
+            el("label", {}, grid, strings.snap),
+            this.deleteButton,
+            this.button(strings.goToCode, () => this.openHandler()));
+        this.toolbox = el("aside", { class: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
+
+        surface.append(this.handles, this.rubber, this.measure);
+        document.body.append(this.ghost);
+        for (const element of [this.rubber, this.measure, this.ghost]) {
+            element.hidden = true;
+        }
+
+        surface.addEventListener("pointerdown", event => this.pressed(event));
+        surface.addEventListener("dblclick", event => {
+            if (this.canEdit && !(event.target as HTMLElement).dataset.handle) {
+                this.openHandler();
+            }
+        });
+        surface.addEventListener("keydown", event => this.key(event), { capture: true });
+        surface.addEventListener("keyup", () => this.sendSteps());
+        surface.addEventListener("focusout", () => this.sendSteps());
+        window.addEventListener("pointermove", event => this.pointerMoved(event));
+        window.addEventListener("pointerup", event => this.released(event));
+        window.addEventListener("pointercancel", () => this.cancel());
+        window.addEventListener("keydown", event => {
+            if (event.key === "Escape" && (this.drag || this.armed)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.cancel();
+                this.arm(undefined);
+            }
+        }, { capture: true });
+        this.enable(false);
+    }
+
+    get enabled(): boolean {
+        return this.canEdit;
+    }
+
+    /** Shows the tools on a platform that edits, and nothing of them on one that doesn't. */
+    enable(canEdit: boolean): void {
+        this.canEdit = canEdit;
+        if (canEdit) {
+            document.body.prepend(this.toolbar);
+            this.page.body.prepend(this.toolbox);
+        } else {
+            this.cancel();
+            this.toolbar.remove();
+            this.toolbox.remove();
+        }
+        this.page.surface.setAttribute("aria-description", canEdit ? this.page.strings.keys : "");
+        this.drawHandles();
+    }
+
+    showToolbox(classes: readonly ToolboxClass[]): void {
+        this.arm(undefined);
+        this.tools.replaceChildren(...[...Map.groupBy(classes, tool => tool.group)].map(([group, tools]) =>
+            el("div", { role: "group", "aria-label": group }, el("div", { class: "category" }, group), ...tools.map(tool => this.tool(tool)))));
+    }
+
+    private button(label: string, run: () => void): HTMLButtonElement {
+        const button = el("button", { type: "button" }, label);
+        button.addEventListener("click", run);
+        return button;
+    }
+
+    // a tool is dragged onto the form, or chosen and then drawn on it; with the keyboard, or a double-click, its control goes on the form at once.
+    private tool(tool: ToolboxClass): HTMLElement {
+        const button = el("button", { type: "button", class: "tool", "aria-pressed": "false", title: format(this.page.strings.toolHint, tool.label) }, tool.label);
+        button.dataset.className = tool.className;
+        button.addEventListener("pointerdown", event => {
+            if (event.button === 0) {
+                this.begin(event, this.toolDrag(tool));
+            }
+        });
+        button.addEventListener("click", event => {
+            if (event.detail === 0) {
+                this.addAtDefault(tool);
+            } else if (event.detail === 1 && !this.dragging) {
+                this.arm(this.armed === tool ? undefined : tool);
+            }
+        });
+        button.addEventListener("dblclick", () => {
+            this.arm(undefined);
+            this.addAtDefault(tool);
+        });
+        return button;
+    }
+
+    private arm(tool: ToolboxClass | undefined): void {
+        this.armed = tool;
+        for (const button of this.tools.querySelectorAll<HTMLElement>(".tool")) {
+            button.setAttribute("aria-pressed", String(button.dataset.className === tool?.className));
+        }
+        this.page.surface.classList.toggle("drawing", tool !== undefined);
+    }
+
+    private get grid(): number {
+        return this.snapping ? GridSize : 1;
+    }
+
+    private pointOf(event: PointerEvent): Point {
+        const { left, top } = this.page.surface.getBoundingClientRect();
+        return { x: event.clientX - left, y: event.clientY - top };
+    }
+
+    private begin(event: PointerEvent, drag: Omit<Drag, "from">): void {
+        this.dragging = false;
+        this.drag = { ...drag, from: { x: event.clientX, y: event.clientY } };
+    }
+
+    private pressed(event: PointerEvent): void {
+        this.dragging = false;
+        if (!this.canEdit || event.button !== 0) {
+            return;
+        }
+
+        this.sendSteps();
+        const { page } = this;
+        const handle = (event.target as HTMLElement).dataset.handle as Handle | undefined;
+        if (this.armed) {
+            this.begin(event, this.drawDrag(this.armed, this.pointOf(event)));
+        } else if (handle) {
+            this.begin(event, this.resizeDrag(handle));
+        } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
+            const key = page.keyAt(event.target);
+            if (key === undefined) {
+                this.begin(event, this.selectDrag(this.pointOf(event)));
+            } else {
+                if (!page.selection.includes(key)) {
+                    page.choose([key], { focus: true });
+                }
+                this.begin(event, this.moveDrag(page.all.get(key)!));
+            }
+        }
+    }
+
+    private pointerMoved(event: PointerEvent): void {
+        const { drag } = this;
+        if (!drag) {
+            return;
+        }
+
+        const by = { x: event.clientX - drag.from.x, y: event.clientY - drag.from.y };
+        if (!this.dragging) {
+            if (Math.abs(by.x) < DragDistance && Math.abs(by.y) < DragDistance) {
+                return;
+            }
+            this.dragging = true;
+            this.page.hold();
+            document.body.setPointerCapture(event.pointerId);
+        }
+        drag.move(by, event);
+    }
+
+    private released(event: PointerEvent): void {
+        const { drag } = this;
+        if (!drag) {
+            return;
+        }
+
+        this.drag = undefined;
+        if (this.dragging) {
+            drag.drop({ x: event.clientX - drag.from.x, y: event.clientY - drag.from.y }, event);
+            this.finish(drag);
+        } else if (this.armed && this.page.surface.contains(event.target as Node)) {
+            // a click with a tool chosen puts its control there, in its own size.
+            this.dragging = true;
+            this.add(this.armed, this.onGrid(this.pointOf(event)));
+        }
+    }
+
+    /** Whether the click that follows a press belongs to a drag, which has already done its work. */
+    tookClick(): boolean {
+        const took = this.dragging;
+        this.dragging = false;
+        return took;
+    }
+
+    private cancel(): void {
+        const { drag } = this;
+        this.drag = undefined;
+        if (drag && this.dragging) {
+            this.finish(drag);
+        }
+    }
+
+    private finish(drag: Drag): void {
+        drag.end();
+        this.measure.hidden = true;
+        this.page.release();
+    }
+
+    private send(action: EditAction): void {
+        this.page.edit(action);
+    }
+
+    private originFor(control: FormControl): Point {
+        return originOf(control.parent ? this.page.all.get(keyOf(control.parent)) : undefined);
+    }
+
+    private moveDrag(lead: FormControl): Omit<Drag, "from"> {
+        const { page } = this;
+        const controls = movable(page.selected(), page.all);
+        const front = controls.includes(lead) ? lead : controls.find(control => ancestorsOf(lead, page.all).includes(control)) ?? controls[0];
+        const movesBy = (by: Point) => (front ? moved(front, controls, by, this.originFor(front), this.grid) : []);
+        // the boxes carry their part of the picture along.
+        const carried = controls.map(control => page.box(keyOf(control.control))).filter(box => box !== undefined);
+        return {
+            move: by => {
+                const moves = movesBy(by);
+                page.place(moves);
+                for (const [index, box] of carried.entries()) {
+                    const { left, top } = controls[index].bounds;
+                    box.classList.add("carried");
+                    box.style.backgroundImage = `url("${page.image.src}")`;
+                    box.style.backgroundSize = `${page.image.width}px ${page.image.height}px`;
+                    box.style.backgroundPosition = `${-left}px ${-top}px`;
+                }
+                const at = moves.find(move => front && keyOf(move.control) === keyOf(front.control));
+                if (at) {
+                    const origin = this.originFor(front);
+                    this.say(at, `${round(at.left - origin.x)}, ${round(at.top - origin.y)}`);
+                }
+            },
+            drop: by => this.sendMoves(movesBy(by)),
+            end: () => {
+                page.place([]);
+                for (const box of carried) {
+                    box.classList.remove("carried");
+                    box.style.backgroundImage = "";
+                }
+            },
+        };
+    }
+
+    private resizeDrag(handle: Handle): Omit<Drag, "from"> {
+        const { page } = this;
+        const control = page.selected().at(-1);
+        const bounds: Bounds = control?.bounds ?? { left: 0, top: 0, width: page.image.width, height: page.image.height };
+        const moveBy = (by: Point): Move => ({
+            control: control?.control ?? null, ...resized(bounds, handle, by, control ? this.originFor(control) : { x: 0, y: 0 }, this.grid),
+        });
+        return {
+            move: by => {
+                const move = moveBy(by);
+                page.place([move]);
+                this.say(move, `${round(move.width)} × ${round(move.height)}`);
+            },
+            drop: by => this.sendMoves([moveBy(by)]),
+            end: () => page.place([]),
+        };
+    }
+
+    // a rectangle drawn on the form selects the controls it touches: those that aren't inside another.
+    private selectDrag(from: Point): Omit<Drag, "from"> {
+        const box = (by: Point) => boxBetween(from, { x: from.x + by.x, y: from.y + by.y });
+        return {
+            move: by => this.showRubber(box(by)),
+            drop: by => this.page.choose(touched(this.page.controls, box(by)).filter(control => !control.parent).map(control => keyOf(control.control)), { focus: true }),
+            end: () => (this.rubber.hidden = true),
+        };
+    }
+
+    private drawDrag(tool: ToolboxClass, from: Point): Omit<Drag, "from"> {
+        const box = (by: Point) => boxBetween(this.onGrid(from), this.onGrid({ x: from.x + by.x, y: from.y + by.y }, from));
+        return {
+            move: by => {
+                this.showRubber(box(by));
+                this.say(box(by), `${round(box(by).width)} × ${round(box(by).height)}`);
+            },
+            drop: by => {
+                const { left, top, width, height } = box(by);
+                const drawn = width > 0 && height > 0;
+                this.add(tool, { x: left, y: top }, from, drawn ? { width, height } : undefined);
+            },
+            end: () => (this.rubber.hidden = true),
+        };
+    }
+
+    private toolDrag(tool: ToolboxClass): Omit<Drag, "from"> {
+        return {
+            move: (_, event) => {
+                this.arm(undefined);
+                this.ghost.hidden = false;
+                this.ghost.textContent = tool.label;
+                setBox(this.ghost, { left: event.clientX, top: event.clientY, width: tool.width, height: tool.height });
+                this.ghost.classList.toggle("refused", !this.isOnForm(event));
+            },
+            drop: (_, event) => {
+                if (this.isOnForm(event)) {
+                    this.add(tool, this.onGrid(this.pointOf(event)), this.pointOf(event));
+                }
+            },
+            end: () => (this.ghost.hidden = true),
+        };
+    }
+
+    private isOnForm(event: PointerEvent): boolean {
+        const canvas = this.page.canvas.getBoundingClientRect();
+        const { x, y } = this.pointOf(event);
+        return x >= 0 && y >= 0 && x < this.page.image.width && y < this.page.image.height
+            && event.clientX >= canvas.left && event.clientX < canvas.right && event.clientY >= canvas.top && event.clientY < canvas.bottom;
+    }
+
+    // a point on the grid of the container it is in; the end of a rectangle is on the grid of the container it began in.
+    private onGrid(point: Point, start = point): Point {
+        const origin = originOf(containerAt(this.page.controls, start));
+        return { x: snap(point.x, origin.x, this.grid), y: snap(point.y, origin.y, this.grid) };
+    }
+
+    private add(tool: ToolboxClass, at: Point, inside = at, size?: { width: number; height: number }): void {
+        const container = containerAt(this.page.controls, inside);
+        this.arm(undefined);
+        this.send({
+            kind: "add", className: tool.className, container: container?.control ?? null, page: container?.selectedPage ?? null,
+            left: at.x, top: at.y, width: size?.width ?? null, height: size?.height ?? null,
+        });
+    }
+
+    // in the selected container, or the one the selected control is in, or on the form: near its corner.
+    private addAtDefault(tool: ToolboxClass): void {
+        const last = this.page.selected().at(-1);
+        const container = last && last.isShown ? [last, ...ancestorsOf(last, this.page.all)].find(control => control.isContainer) : undefined;
+        const origin = originOf(container);
+        this.send({
+            kind: "add", className: tool.className, container: container?.control ?? null, page: container?.selectedPage ?? null,
+            left: origin.x + GridSize, top: origin.y + GridSize, width: null, height: null,
+        });
+    }
+
+    private sendMoves(moves: readonly Move[]): void {
+        const changed = moves.filter(move => {
+            const now: Bounds = this.page.all.get(keyOf(move.control))?.bounds ?? { left: 0, top: 0, width: this.page.image.width, height: this.page.image.height };
+            return move.left !== now.left || move.top !== now.top || move.width !== now.width || move.height !== now.height;
+        });
+        if (changed.length > 0) {
+            this.send({ kind: "place", moves: changed });
+        }
+    }
+
+    private delete(): void {
+        const controls: ControlId[] = this.page.idsOf(this.page.selection);
+        if (controls.length > 0) {
+            this.send({ kind: "delete", controls });
+        }
+    }
+
+    private openHandler(): void {
+        this.page.post({ type: "handler", control: this.page.selected().at(-1)?.control ?? null });
+    }
+
+    private key(event: KeyboardEvent): void {
+        if (!this.canEdit || event.altKey || event.metaKey) {
+            return;
+        }
+
+        const arrows: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
+        const arrow = arrows[event.key];
+        if (arrow) {
+            this.stepBy(arrow, event.shiftKey, event.ctrlKey ? 1 : this.grid);
+        } else {
+            this.sendSteps();
+            if (event.key === "Delete" && !event.ctrlKey && !event.shiftKey) {
+                this.delete();
+            } else if (event.key === "Enter" && !event.ctrlKey) {
+                this.openHandler();
+            } else if (event.key === "Tab" && !event.ctrlKey) {
+                this.page.walk(event.shiftKey ? -1 : 1);
+            } else if (event.key === "Escape") {
+                this.page.leave();
+            } else {
+                return;
+            }
+        }
+        event.preventDefault();
+        event.stopPropagation();
+    }
+
+    // an arrow key moves the selection to the next line of the grid, or its right or bottom side with Shift, and by one with Ctrl. A key held down
+    // moves the boxes, and the text once it is let go: one step to undo.
+    private stepBy({ x, y }: Point, resize: boolean, grid: number): void {
+        const { page } = this;
+        const selected = page.selected();
+        const lead = selected.at(-1);
+        if (!lead || !(resize ? lead.canResize : lead.canMove)) {
+            return;
+        }
+
+        if (!this.stepped) {
+            page.hold();
+        }
+        const before = new Map(this.stepped?.map(move => [keyOf(move.control), move]));
+        const now = (control: FormControl): Bounds => before.get(keyOf(control.control)) ?? control.bounds;
+        const { left, top, width, height } = now(lead);
+        const origin = this.originFor(lead);
+        if (resize) {
+            this.stepped = [{
+                control: lead.control, left, top,
+                width: x ? Math.max(1, step(left + width, origin.x, grid, x) - left) : width,
+                height: y ? Math.max(1, step(top + height, origin.y, grid, y) - top) : height,
+            }];
+        } else {
+            const controls = movable(selected, page.all);
+            const dx = x ? step(left, origin.x, grid, x) - left : 0;
+            const dy = y ? step(top, origin.y, grid, y) - top : 0;
+            this.stepped = controls.map(control => ({ control: control.control, ...now(control), left: now(control).left + dx, top: now(control).top + dy }));
+        }
+        page.place(this.stepped);
+    }
+
+    private sendSteps(): void {
+        const moves = this.stepped;
+        if (moves) {
+            this.stepped = undefined;
+            this.sendMoves(moves);
+            this.page.place([]);
+            this.page.release();
+        }
+    }
+
+    private showRubber(box: Bounds): void {
+        this.rubber.hidden = false;
+        setBox(this.rubber, box);
+    }
+
+    private say(at: Bounds, text: string): void {
+        this.measure.hidden = false;
+        this.measure.textContent = text;
+        this.measure.style.left = `${at.left}px`;
+        this.measure.style.top = `${at.top + at.height + 4}px`;
+    }
+
+    /** The handles around the last chosen control, or on the sides of the form that can move. */
+    drawHandles(at?: Bounds): void {
+        const control = this.page.selected().at(-1);
+        const isForm = this.page.selection.length === 0;
+        this.handles.hidden = !this.canEdit || !(isForm || (control?.isShown && control.canResize));
+        this.handles.classList.toggle("form", isForm);
+        setBox(this.handles, at ?? control?.bounds ?? { left: 0, top: 0, width: this.page.image.width, height: this.page.image.height });
+        setAttributes(this.deleteButton, { disabled: isForm });
+    }
+}
+
+function round(value: number): number {
+    return Math.round(value * 100) / 100;
+}
+
+export function setBox(element: HTMLElement, { left, top, width, height }: Bounds): void {
+    const { style } = element;
+    style.left = `${left}px`;
+    style.top = `${top}px`;
+    style.width = `${width}px`;
+    style.height = `${height}px`;
+}
