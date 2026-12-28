@@ -119,9 +119,8 @@ The platform draws the form, so the picture shows the controls as RDForms draws 
 
 | Platform | What the designer does |
 |---|---|
-| RDCore v0.7.1-alpha or earlier | It says that the platform can't show a form. |
-| One that shows forms | The picture, the list of the form's controls, and the properties of the ones you select, read-only. |
-| One that edits them too | Moving, resizing, adding and deleting controls, changing their properties, and going to their code. |
+| RDCore v0.7.2-alpha or later | Shows the picture, the list of the form's controls and the properties of the ones you select. Moves, resizes, adds and deletes controls, changes their properties and goes to their code. |
+| An earlier version | It says that the platform can't show a form. |
 
 - **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
@@ -129,7 +128,7 @@ The platform draws the form, so the picture shows the controls as RDForms draws 
 - **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
 - **Code:** double-click a control to go to its event handler. The platform writes the handler when the module has none.
 
-When the platform edits forms, the keys on the picture are:
+The keys on the picture are:
 
 | Key | What it does |
 |---|---|
@@ -141,7 +140,7 @@ When the platform edits forms, the keys on the picture are:
 | Delete | Deletes the selection |
 | Esc | Gives up a drag, or goes to the list of controls |
 
-**Snap to grid** turns the grid off. To rename a control, rename it in the code.
+Clear **Snap to grid** to turn the grid off. To rename a control, rename it in the code.
 
 ## Debugging
 

@@ -119,9 +119,8 @@ La plateforme dessine le formulaire : l'image montre donc les contrôles comme R
 
 | Plateforme | Ce que fait le concepteur |
 |---|---|
-| RDCore v0.7.1-alpha ou une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
-| Une plateforme qui affiche les formulaires | L'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez, en lecture seule. |
-| Une plateforme qui les modifie aussi | Déplacer, redimensionner, ajouter et supprimer des contrôles, changer leurs propriétés et aller à leur code. |
+| RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, change leurs propriétés et va à leur code. |
+| Une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
 
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
@@ -129,7 +128,7 @@ La plateforme dessine le formulaire : l'image montre donc les contrôles comme R
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
 - **Code :** double-cliquez sur un contrôle pour aller à son gestionnaire d'événement. La plateforme écrit le gestionnaire quand le module n'en a pas.
 
-Quand la plateforme modifie les formulaires, les touches sur l'image sont :
+Les touches sur l'image sont :
 
 | Touche | Effet |
 |---|---|
@@ -141,7 +140,7 @@ Quand la plateforme modifie les formulaires, les touches sur l'image sont :
 | Suppr | Supprime la sélection |
 | Échap | Abandonne un glissement, ou va à la liste des contrôles |
 
-**Aligner sur la grille** désactive la grille. Pour renommer un contrôle, renommez-le dans le code.
+Décochez **Aligner sur la grille** pour désactiver la grille. Pour renommer un contrôle, renommez-le dans le code.
 
 ## Déboguer
 
