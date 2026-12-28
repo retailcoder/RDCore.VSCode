@@ -16,9 +16,13 @@ const common = {
 
 const contexts = await Promise.all([
     esbuild.context({ ...common, entryPoints: ["src/extension.ts"], outfile: "dist/extension.js", external: ["vscode"] }),
+    // the form designer's page, which runs in the browser VS Code shows it in.
+    esbuild.context({ ...common, format: "iife", platform: "browser", target: "chrome138", entryPoints: { designer: "src/page/main.ts" }, outdir: "dist" }),
     esbuild.context({ ...common, entryPoints: ["src/launch.ts"], outfile: "out/launch.js" }),
     esbuild.context({ ...common, entryPoints: ["src/settings.ts"], outfile: "out/settings.js" }),
     esbuild.context({ ...common, entryPoints: ["src/edits.ts"], outfile: "out/edits.js" }),
+    esbuild.context({ ...common, entryPoints: ["src/designer.ts"], outfile: "out/designer.js" }),
+    esbuild.context({ ...common, entryPoints: ["src/page/layout.ts"], outfile: "out/layout.js" }),
 ]);
 
 if (watch) {

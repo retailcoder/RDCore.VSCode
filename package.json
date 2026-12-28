@@ -524,8 +524,52 @@
         "command": "rdcore.restartServer",
         "title": "%command.restartServer.title%",
         "category": "RDCore"
+      },
+      {
+        "command": "rdcore.openFormDesigner",
+        "title": "%command.openFormDesigner.title%",
+        "category": "RDCore",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "rdcore.openFormText",
+        "title": "%command.openFormText.title%",
+        "category": "RDCore",
+        "icon": "$(go-to-file)"
       }
     ],
+    "customEditors": [
+      {
+        "viewType": "rdcore.formDesigner",
+        "displayName": "%formDesigner.displayName%",
+        "selector": [
+          {
+            "filenamePattern": "*.xaml"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "rdcore.openFormDesigner",
+          "when": "resource in rdcore.formFiles && activeCustomEditorId != rdcore.formDesigner",
+          "group": "navigation"
+        },
+        {
+          "command": "rdcore.openFormText",
+          "when": "activeCustomEditorId == rdcore.formDesigner",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "rdcore.openFormText",
+          "when": "activeCustomEditorId == rdcore.formDesigner"
+        }
+      ]
+    },
     "breakpoints": [
       {
         "language": "vba"
@@ -615,7 +659,7 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p src/page",
     "test": "node esbuild.mjs && node --test \"test/*.test.mjs\"",
     "coverage": "node scripts/coverage.mjs",
     "smoke": "node esbuild.mjs && node scripts/smoke.mjs",

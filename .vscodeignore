@@ -1,5 +1,7 @@
 **
 !dist/extension.js
+!dist/designer.js
+!dist/designer.css
 !language-configuration.json
 !syntaxes/**
 !package.json

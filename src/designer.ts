@@ -1,0 +1,209 @@
+// The form designer's requests, restated from RDCore.SDK.Protocols (the designer's records), and what the designer's editor and its page say to each
+// other. No VS Code API and no page API here: the editor, the page and the tests run the very same code.
+
+export const ShowMethod = "rdcore/designer/show";
+export const PropertiesMethod = "rdcore/designer/properties";
+export const ToolboxMethod = "rdcore/designer/toolbox";
+export const EditMethod = "rdcore/designer/edit";
+export const HandlerMethod = "rdcore/designer/handler";
+
+/** The designer's version on a platform that shows a form, and on one that edits it too. */
+export const PreviewVersion = 1;
+export const EditingVersion = 2;
+
+/** A control of a form: its name, and its index in a control array. The form itself is null. */
+export interface ControlId {
+    readonly name: string;
+    readonly index: number | null;
+}
+
+export interface Bounds {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+}
+
+export interface TextPosition {
+    readonly line: number;
+    readonly character: number;
+}
+
+export interface TextRange {
+    readonly start: TextPosition;
+    readonly end: TextPosition;
+}
+
+export interface TextEdit {
+    readonly range: TextRange;
+    readonly newText: string;
+}
+
+export interface FormControl {
+    readonly control: ControlId;
+    readonly className: string;
+    readonly parent: ControlId | null;
+    readonly page: number | null;
+    readonly bounds: Bounds;
+    readonly isShown: boolean;
+    readonly isContainer: boolean;
+    readonly canMove: boolean;
+    readonly canResize: boolean;
+    readonly pages: readonly string[];
+    readonly selectedPage: number | null;
+    readonly standIn: string | null;
+    /** Where the control's element is in the text. A platform may leave it out. */
+    readonly range?: TextRange | null;
+    /** Where a container's children count from, in the picture. A platform may leave it out. */
+    readonly inside?: { readonly left: number; readonly top: number } | null;
+}
+
+export interface Picture {
+    readonly width: number;
+    readonly height: number;
+    readonly scale: number;
+    readonly png: string;
+}
+
+export interface DocumentError {
+    readonly range: TextRange;
+    readonly message: string;
+}
+
+export interface SelectedPage {
+    readonly control: ControlId;
+    readonly page: number;
+}
+
+export interface ShowResult {
+    readonly picture: Picture | null;
+    readonly controls: readonly FormControl[];
+    readonly errors: readonly DocumentError[];
+    readonly problem: string | null;
+}
+
+export interface PropertyChoice {
+    readonly value: string;
+    readonly label: string;
+}
+
+export interface FormProperty {
+    readonly name: string;
+    readonly category: string;
+    readonly description: string;
+    readonly value: string | null;
+    readonly isDefault: boolean;
+    readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "none";
+    readonly choices: readonly PropertyChoice[];
+    readonly isReadOnly: boolean;
+}
+
+export interface PropertiesResult {
+    readonly properties: readonly FormProperty[];
+    readonly problem: string | null;
+}
+
+export interface ToolboxClass {
+    readonly className: string;
+    readonly label: string;
+    readonly group: string;
+    readonly width: number;
+    readonly height: number;
+}
+
+export interface Move extends Bounds {
+    readonly control: ControlId | null;
+}
+
+export type EditAction =
+    | { readonly kind: "place"; readonly moves: readonly Move[] }
+    | {
+        readonly kind: "add"; readonly className: string; readonly container: ControlId | null; readonly page: number | null;
+        readonly left: number; readonly top: number; readonly width: number | null; readonly height: number | null;
+    }
+    | { readonly kind: "delete"; readonly controls: readonly ControlId[] }
+    | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null };
+
+export interface EditResult {
+    readonly edits: readonly TextEdit[];
+    readonly select: readonly ControlId[];
+    readonly problem: string | null;
+}
+
+/** The page's own words, in VS Code's language; {0} is a place for a value. */
+export type PageStrings = Readonly<Record<
+    | "form"
+    | "controls"
+    | "control"
+    | "page"
+    | "properties"
+    | "severalControls"
+    | "severalValues"
+    | "notShown"
+    | "drawing"
+    | "errorAt"
+    | "errors", string>>;
+
+/** What the page asks of the editor. */
+export type FromPage =
+    | { readonly type: "ready"; readonly scale: number }
+    | { readonly type: "scale"; readonly scale: number }
+    | { readonly type: "select"; readonly controls: readonly ControlId[]; readonly reveal: boolean }
+    | { readonly type: "page"; readonly control: ControlId; readonly page: number }
+    | { readonly type: "edit"; readonly id: number; readonly action: EditAction }
+    | { readonly type: "handler"; readonly control: ControlId | null }
+    | { readonly type: "openText"; readonly at: TextPosition | null };
+
+/** What the editor tells the page. A picture carries the version of the text it shows, and an answered edit the version it left the text at. */
+export type ToPage =
+    | { readonly type: "platform"; readonly canEdit: boolean }
+    | { readonly type: "shown"; readonly version: number; readonly result: ShowResult }
+    | { readonly type: "problem"; readonly problem: string | null }
+    | { readonly type: "properties"; readonly controls: readonly ControlId[]; readonly result: PropertiesResult }
+    | { readonly type: "toolbox"; readonly classes: readonly ToolboxClass[] }
+    | { readonly type: "edited"; readonly id: number; readonly version: number; readonly select: readonly ControlId[]; readonly problem: string | null }
+    | { readonly type: "select"; readonly control: ControlId };
+
+/**
+ * The designer's version a language server announces in its initialize result (capabilities.experimental.designer.version): 0 when it has none, as an
+ * older platform.
+ */
+export function designerVersion(capabilities: unknown): number {
+    const experimental = (capabilities as { experimental?: { designer?: { version?: unknown } } } | undefined)?.experimental;
+    const version = experimental?.designer?.version;
+    return typeof version === "number" ? version : 0;
+}
+
+/** A control as one string, to compare it and to keep it in a map. */
+export function keyOf(control: ControlId | null): string {
+    return control === null ? "" : control.index === null || control.index === undefined ? control.name : `${control.name}(${control.index})`;
+}
+
+/** The path of a form's document from its module's (.rdform to .xaml), or of its module from its document's; nothing for another file. */
+export function otherHalf(path: string): string | undefined {
+    return /\.rdform$/i.test(path) ? path.replace(/\.rdform$/i, ".xaml")
+        : /\.xaml$/i.test(path) ? path.replace(/\.xaml$/i, ".rdform")
+        : undefined;
+}
+
+function isBefore(a: TextPosition, b: TextPosition): boolean {
+    return a.line < b.line || (a.line === b.line && a.character < b.character);
+}
+
+/** The innermost control whose element has a position of the text, or nothing when the position is in no control's. */
+export function controlAt(controls: readonly FormControl[], position: TextPosition): FormControl | undefined {
+    let found: FormControl | undefined;
+    for (const control of controls) {
+        const range = control.range;
+        if (range && !isBefore(position, range.start) && !isBefore(range.end, position)
+            && (!found?.range || !isBefore(range.start, found.range.start))) {
+            found = control;
+        }
+    }
+    return found;
+}
+
+/** The pages asked of the platform once a page is chosen: one for each control, the last chosen. */
+export function withPage(pages: readonly SelectedPage[], control: ControlId, page: number): SelectedPage[] {
+    return [...pages.filter(other => keyOf(other.control) !== keyOf(control)), { control, page }];
+}

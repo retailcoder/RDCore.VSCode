@@ -1,0 +1,57 @@
+// What the form designer reads of the platform's answers, as the extension and its page run it (out/designer.js, built by esbuild.mjs): node --test test/
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+
+const { controlAt, designerVersion, keyOf, otherHalf, withPage } = createRequire(import.meta.url)("../out/designer.js");
+const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+const json = name => JSON.parse(read(name));
+
+const id = (name, index = null) => ({ name, index });
+const range = (startLine, start, endLine, end) => ({ start: { line: startLine, character: start }, end: { line: endLine, character: end } });
+
+test("the designer's version is the one the server announces, and 0 on a platform that has none", () => {
+    assert.equal(designerVersion({ experimental: { designer: { version: 2 } } }), 2);
+    for (const older of [undefined, {}, { experimental: null }, { experimental: { "hexide.chatTools": {} } }, { experimental: { designer: true } }]) {
+        assert.equal(designerVersion(older), 0, JSON.stringify(older));
+    }
+});
+
+test("a form's module and its document are found from each other, and another file has neither", () => {
+    assert.equal(otherHalf("/lab/a.xaml.d/Main.rdform"), "/lab/a.xaml.d/Main.xaml");
+    assert.equal(otherHalf("/lab/Main.XAML"), "/lab/Main.rdform");
+    assert.equal(otherHalf("/lab/Main.xaml.bas"), undefined);
+});
+
+test("a position of the text is in the innermost control there, on its first and last characters too", () => {
+    const frame = { control: id("fra"), range: range(1, 2, 4, 10) };
+    const inner = { control: id("txt"), range: range(2, 4, 2, 30) };
+    const unknown = { control: id("old") };
+    // the order of the list is the drawing's, not the text's.
+    for (const controls of [[frame, inner, unknown], [unknown, inner, frame]]) {
+        const at = (line, character) => controlAt(controls, { line, character })?.control.name;
+        assert.equal(at(1, 2), "fra");
+        assert.equal(at(2, 3), "fra");
+        assert.equal(at(2, 4), "txt");
+        assert.equal(at(2, 30), "txt");
+        assert.equal(at(2, 31), "fra");
+        assert.equal(at(1, 1), undefined);
+        assert.equal(at(4, 11), undefined);
+    }
+});
+
+test("the elements of a control array are told apart, and each container keeps the last page chosen", () => {
+    assert.notEqual(keyOf(id("opt", 0)), keyOf(id("opt", 1)));
+    assert.equal(keyOf(id("opt")), "opt");
+    assert.deepEqual(withPage([{ control: id("tab", 0), page: 1 }, { control: id("tab", 1), page: 2 }], id("tab", 0), 3),
+        [{ control: id("tab", 1), page: 2 }, { control: id("tab", 0), page: 3 }]);
+});
+
+test("the designer is offered for a .xaml and never opens one by itself, and the package ships its page", () => {
+    const [designer] = json("package.json").contributes.customEditors;
+    assert.equal(designer.priority, "option");
+    assert.deepEqual(designer.selector, [{ filenamePattern: "*.xaml" }]);
+    const shipped = read(".vscodeignore").split(/\r?\n/);
+    assert.ok(shipped.includes("!dist/designer.js") && shipped.includes("!dist/designer.css"));
+});
