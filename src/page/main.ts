@@ -1,6 +1,6 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type FormControl, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, keyOf } from "../designer";
+import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf } from "../designer";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { ancestorsOf, byKey, withMoves } from "./layout";
@@ -19,7 +19,9 @@ export class Page {
     readonly canvas = el("div", { class: "canvas" }, this.surface);
     readonly body = el("div", { class: "body" }, this.canvas);
     readonly properties = new PropertyList(strings, (controls, property, value) => this.edit({ kind: "set", controls, property, value }));
+    /** The controls on the form, back to front, and the form itself. */
     controls: readonly FormControl[] = [];
+    form: FormItself | undefined;
     all: ReadonlyMap<string, FormControl> = new Map();
     /** The keys of the selected controls, the last chosen at the end; none is the form itself. */
     selection: string[] = [];
@@ -77,6 +79,11 @@ export class Page {
 
     idsOf(keys: readonly string[]): ControlId[] {
         return keys.map(key => this.all.get(key)?.control).filter(control => control !== undefined);
+    }
+
+    /** The form's client area, in the picture. */
+    get formBounds(): Bounds {
+        return this.form?.bounds ?? { left: 0, top: 0, width: this.image.width, height: this.image.height };
     }
 
     box(key: string): HTMLElement | undefined {
@@ -195,15 +202,17 @@ export class Page {
             return;
         }
 
-        const { width, height, png } = result.picture;
+        const { png, scale } = result.picture;
+        const [width, height] = [result.picture.width / scale, result.picture.height / scale];
         this.image.src = `data:image/png;base64,${png}`;
-        this.image.width = width;
-        this.image.height = height;
+        this.image.style.width = `${width}px`;
+        this.image.style.height = `${height}px`;
         this.surface.style.width = `${width}px`;
         this.surface.style.height = `${height}px`;
         this.surface.hidden = false;
-        this.controls = this.drawn = result.controls;
-        this.all = byKey(result.controls);
+        this.form = result.controls.find(control => control.control === null);
+        this.controls = this.drawn = controlsOn(result.controls);
+        this.all = byKey(this.controls);
         const kept = this.selection.filter(key => this.all.has(key));
         this.drawBoxes();
         this.drawList();

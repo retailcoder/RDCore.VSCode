@@ -28,8 +28,8 @@ export function step(value: number, origin: number, grid: number, direction: num
     return origin + (direction > 0 ? Math.floor(lines) + 1 : Math.ceil(lines) - 1) * grid;
 }
 
-/** Where the children of a container count from, in the picture; the form's from its corner. */
-export function originOf(container: FormControl | undefined): Point {
+/** Where the children of a container, or of the form, count from, in the picture. */
+export function originOf(container: Pick<FormControl, "bounds" | "inside"> | undefined): Point {
     return container ? { x: container.inside?.left ?? container.bounds.left, y: container.inside?.top ?? container.bounds.top } : { x: 0, y: 0 };
 }
 
@@ -125,7 +125,7 @@ export function boxBetween(a: Point, b: Point): Bounds {
     return { left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
 }
 
-function has(bounds: Bounds, point: Point): boolean {
+export function has(bounds: Bounds, point: Point): boolean {
     return point.x >= bounds.left && point.y >= bounds.top && point.x < bounds.left + bounds.width && point.y < bounds.top + bounds.height;
 }
 

@@ -43,6 +43,13 @@ test("a handle moves its own sides, and the size of a side it doesn't hold keeps
     assert.deepEqual(resized(box(16, 16, 40, 24), "s", { x: 0, y: -500 }, origin, 8), box(16, 16, 40, 1));
 });
 
+test("without a container, controls count from the form's client area, which is below its menu bar", () => {
+    const form = { ...control("", box(0, 21, 300, 200)), control: null };
+    assert.deepEqual(originOf(form), { x: 0, y: 21 });
+    const at = control("cmd", box(16, 37, 40, 24));
+    assert.equal(moved(at, [at], { x: 0, y: 7 }, originOf(form), 8)[0].top, 45);
+});
+
 test("an arrow key goes to the next line of the grid, from a line and from between two", () => {
     assert.equal(step(16, 0, 8, 1), 24);
     assert.equal(step(16, 0, 8, -1), 8);

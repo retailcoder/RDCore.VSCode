@@ -58,6 +58,12 @@ export interface FormControl {
     readonly inside?: { readonly left: number; readonly top: number } | null;
 }
 
+/** The form itself, as the platform shows it: a control with no name, whose bounds are its client area, below a menu bar if it has one. */
+export interface FormItself extends Omit<FormControl, "control"> {
+    readonly control: null;
+}
+
+/** The size is the PNG's own: `scale` of its pixels are one of the form's. */
 export interface Picture {
     readonly width: number;
     readonly height: number;
@@ -77,7 +83,7 @@ export interface SelectedPage {
 
 export interface ShowResult {
     readonly picture: Picture | null;
-    readonly controls: readonly FormControl[];
+    readonly controls: readonly (FormControl | FormItself)[];
     readonly errors: readonly DocumentError[];
     readonly problem: string | null;
 }
@@ -205,6 +211,11 @@ export function otherHalf(path: string): string | undefined {
     return /\.rdform$/i.test(path) ? path.replace(/\.rdform$/i, ".xaml")
         : /\.xaml$/i.test(path) ? path.replace(/\.xaml$/i, ".rdform")
         : undefined;
+}
+
+/** The controls on a form, without the form itself. */
+export function controlsOn(shown: ShowResult["controls"]): FormControl[] {
+    return shown.filter(control => control.control !== null);
 }
 
 function isBefore(a: TextPosition, b: TextPosition): boolean {

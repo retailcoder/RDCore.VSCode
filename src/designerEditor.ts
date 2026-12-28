@@ -26,6 +26,7 @@ import {
     ShowMethod,
     ToolboxMethod,
     controlAt,
+    controlsOn,
     keyOf,
     otherHalf,
     withPage,
@@ -353,7 +354,7 @@ class Designer {
 
         const { version } = this.document;
         const result = await this.platform.request<ShowResult>(ShowMethod, { uri: this.document.uri.toString(), text: this.document.getText(), scale: this.scale, pages: this.pages });
-        this.controls = result.controls;
+        this.controls = controlsOn(result.controls);
         this.controlsVersion = version;
         this.post({ type: "shown", version, result });
     }

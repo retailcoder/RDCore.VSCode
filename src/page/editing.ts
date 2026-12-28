@@ -2,7 +2,7 @@
 // asked once, when they let go, and decides what the text becomes.
 import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type ToolboxClass, keyOf } from "../designer";
 import { el, format, setAttributes } from "./dom";
-import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, movable, moved, originOf, resized, snap, step, touched } from "./layout";
+import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
 
 // how far the mouse goes before a press is a drag.
@@ -242,7 +242,7 @@ export class Editing {
     }
 
     private originFor(control: FormControl): Point {
-        return originOf(control.parent ? this.page.all.get(keyOf(control.parent)) : undefined);
+        return originOf((control.parent && this.page.all.get(keyOf(control.parent))) || this.page.form);
     }
 
     private moveDrag(lead: FormControl): Omit<Drag, "from"> {
@@ -260,7 +260,7 @@ export class Editing {
                     const { left, top } = controls[index].bounds;
                     box.classList.add("carried");
                     box.style.backgroundImage = `url("${page.image.src}")`;
-                    box.style.backgroundSize = `${page.image.width}px ${page.image.height}px`;
+                    box.style.backgroundSize = `${page.image.offsetWidth}px ${page.image.offsetHeight}px`;
                     box.style.backgroundPosition = `${-left}px ${-top}px`;
                 }
                 const at = moves.find(move => front && keyOf(move.control) === keyOf(front.control));
@@ -283,9 +283,9 @@ export class Editing {
     private resizeDrag(handle: Handle): Omit<Drag, "from"> {
         const { page } = this;
         const control = page.selected().at(-1);
-        const bounds: Bounds = control?.bounds ?? { left: 0, top: 0, width: page.image.width, height: page.image.height };
+        const bounds: Bounds = control?.bounds ?? page.formBounds;
         const moveBy = (by: Point): Move => ({
-            control: control?.control ?? null, ...resized(bounds, handle, by, control ? this.originFor(control) : { x: 0, y: 0 }, this.grid),
+            control: control?.control ?? null, ...resized(bounds, handle, by, control ? this.originFor(control) : { x: bounds.left, y: bounds.top }, this.grid),
         });
         return {
             move: by => {
@@ -344,14 +344,13 @@ export class Editing {
 
     private isOnForm(event: PointerEvent): boolean {
         const canvas = this.page.canvas.getBoundingClientRect();
-        const { x, y } = this.pointOf(event);
-        return x >= 0 && y >= 0 && x < this.page.image.width && y < this.page.image.height
+        return has(this.page.formBounds, this.pointOf(event))
             && event.clientX >= canvas.left && event.clientX < canvas.right && event.clientY >= canvas.top && event.clientY < canvas.bottom;
     }
 
     // a point on the grid of the container it is in; the end of a rectangle is on the grid of the container it began in.
     private onGrid(point: Point, start = point): Point {
-        const origin = originOf(containerAt(this.page.controls, start));
+        const origin = originOf(containerAt(this.page.controls, start) ?? this.page.form);
         return { x: snap(point.x, origin.x, this.grid), y: snap(point.y, origin.y, this.grid) };
     }
 
@@ -368,7 +367,7 @@ export class Editing {
     private addAtDefault(tool: ToolboxClass): void {
         const last = this.page.selected().at(-1);
         const container = last && last.isShown ? [last, ...ancestorsOf(last, this.page.all)].find(control => control.isContainer) : undefined;
-        const origin = originOf(container);
+        const origin = originOf(container ?? this.page.form);
         this.send({
             kind: "add", className: tool.className, container: container?.control ?? null, page: container?.selectedPage ?? null,
             left: origin.x + GridSize, top: origin.y + GridSize, width: null, height: null,
@@ -377,7 +376,7 @@ export class Editing {
 
     private sendMoves(moves: readonly Move[]): void {
         const changed = moves.filter(move => {
-            const now: Bounds = this.page.all.get(keyOf(move.control))?.bounds ?? { left: 0, top: 0, width: this.page.image.width, height: this.page.image.height };
+            const now: Bounds = this.page.all.get(keyOf(move.control))?.bounds ?? this.page.formBounds;
             return move.left !== now.left || move.top !== now.top || move.width !== now.width || move.height !== now.height;
         });
         if (changed.length > 0) {
@@ -481,9 +480,9 @@ export class Editing {
     drawHandles(at?: Bounds): void {
         const control = this.page.selected().at(-1);
         const isForm = this.page.selection.length === 0;
-        this.handles.hidden = !this.canEdit || !(isForm || (control?.isShown && control.canResize));
+        this.handles.hidden = !this.canEdit || !(isForm ? this.page.form?.canResize ?? true : control?.isShown && control.canResize);
         this.handles.classList.toggle("form", isForm);
-        setBox(this.handles, at ?? control?.bounds ?? { left: 0, top: 0, width: this.page.image.width, height: this.page.image.height });
+        setBox(this.handles, at ?? control?.bounds ?? this.page.formBounds);
         setAttributes(this.deleteButton, { disabled: isForm });
     }
 }
