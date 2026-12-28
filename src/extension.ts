@@ -253,7 +253,14 @@ const editedFiles: EditedFiles = {
     saveFailed: (uri, error) => output.appendLine(`${uri} was not saved: ${(error as Error).message}`),
 };
 
-async function start(): Promise<void> {
+// a start and a restart take turns: a server that is still starting can't be stopped.
+let starting: Promise<void> = Promise.resolve();
+
+function start(): Promise<void> {
+    return (starting = starting.catch(() => {}).then(startNow));
+}
+
+async function startNow(): Promise<void> {
     const root = platformRoot();
     const project = projectWorkspaceFolder(workspaceFolders());
     if (!root) {
@@ -377,6 +384,7 @@ async function stop(): Promise<void> {
 }
 
 async function restart(): Promise<void> {
+    await starting.catch(() => {});
     await stop();
     await start();
 }

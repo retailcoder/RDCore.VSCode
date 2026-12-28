@@ -29,12 +29,15 @@ export class Page {
 
     // the last picture's controls, which an edit the platform refused goes back to: `controls` has the moves it was asked for already.
     private drawn: readonly FormControl[] = [];
+    private drawnForm: FormItself | undefined;
     // a picture that came during a drag, or while an edit was on its way, waits: it would put the boxes back where they were.
     private holds = 0;
     private waiting: { version: number; result: ShowResult } | undefined;
     // the text's version after the last edit: a picture of the text before it is never shown.
     private newest = 0;
-    private lastEdit = 0;
+    private lastEdit = Date.now();
+    // the edits of this page that have no answer yet: VS Code makes the page again after it hid it, and an older page's answers aren't its own.
+    private readonly asked = new Set<number>();
     // what the last edit selects, once a picture has it.
     private toSelect: readonly string[] | undefined;
 
@@ -148,26 +151,32 @@ export class Page {
         if (action.kind === "place") {
             this.controls = withMoves(this.controls, action.moves);
             this.all = byKey(this.controls);
+            const size = action.moves.find(move => move.control === null);
+            if (size && this.form) {
+                this.form = { ...this.form, bounds: { ...this.form.bounds, width: size.width, height: size.height } };
+            }
         }
-        this.post({ type: "edit", id: ++this.lastEdit, action });
+        this.asked.add(++this.lastEdit);
+        this.post({ type: "edit", id: this.lastEdit, action });
     }
 
     edited(id: number, version: number, select: readonly ControlId[], problem: string | null): void {
-        // the answer to an edit of this page's as it was before VS Code hid it and made it again.
-        if (id > this.lastEdit) {
+        if (!this.asked.delete(id)) {
             return;
         }
 
         this.newest = Math.max(this.newest, version);
-        this.say(problem);
         if (problem) {
             this.controls = this.drawn;
             this.all = byKey(this.controls);
+            this.form = this.drawnForm;
             this.place([]);
         } else if (id === this.lastEdit) {
             this.toSelect = select.map(keyOf);
         }
         this.release();
+        // after the picture that waited, whose own sentence would take its place.
+        this.say(problem);
     }
 
     /** Draws the boxes where moves put them, with what is in a container that moves; no move puts each back in its place. */
@@ -210,7 +219,7 @@ export class Page {
         this.surface.style.width = `${width}px`;
         this.surface.style.height = `${height}px`;
         this.surface.hidden = false;
-        this.form = result.controls.find(control => control.control === null);
+        this.form = this.drawnForm = result.controls.find(control => control.control === null);
         this.controls = this.drawn = controlsOn(result.controls);
         this.all = byKey(this.controls);
         const kept = this.selection.filter(key => this.all.has(key));
@@ -335,7 +344,7 @@ export class Page {
 const page = new Page();
 
 page.surface.addEventListener("click", event => {
-    if (page.editing.tookClick()) {
+    if (page.editing.tookClick() || (event.target as HTMLElement).dataset.handle) {
         return;
     }
 
@@ -349,6 +358,11 @@ page.surface.addEventListener("click", event => {
     }
 });
 page.surface.addEventListener("keydown", event => {
+    // a key that edits is the editing's, which hears it first.
+    if (event.defaultPrevented) {
+        return;
+    }
+
     const by = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : undefined;
     if (by && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault();

@@ -98,6 +98,8 @@ export interface FormProperty {
     readonly category: string;
     readonly description: string;
     readonly value: string | null;
+    /** The value as a person reads it, such as a font's; a platform gives none for a value that reads well as it is. */
+    readonly display?: string | null;
     readonly isDefault: boolean;
     readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "none";
     readonly choices: readonly PropertyChoice[];

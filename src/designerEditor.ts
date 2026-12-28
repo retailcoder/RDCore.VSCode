@@ -2,7 +2,7 @@
 // (src/page) shows it. Nothing here knows a rule of RDForms.
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import type { WorkspaceEdit } from "vscode-languageclient/node";
+import { LSPErrorCodes, type WorkspaceEdit } from "vscode-languageclient/node";
 import {
     type ControlId,
     type EditAction,
@@ -174,7 +174,7 @@ class Designer {
     private disposed = false;
     // what the user does is done in its order: each action is asked against the text the one before it left.
     private acting: Promise<void> = Promise.resolve();
-    private readonly showing = new Latest(() => this.show(), error => this.failed(error));
+    private readonly showing = new Latest(() => inTurn(this.document.uri.toString(), () => this.show()), error => this.failed(error));
     private readonly describing = new Latest(() => this.describe(), error => this.failed(error));
 
     constructor(
@@ -370,6 +370,11 @@ class Designer {
     }
 
     private failed(error: unknown): void {
+        // the text the platform was asked about is no longer the latest: the last picture stays, and the latest text's follows.
+        if ((error as { code?: unknown }).code === LSPErrorCodes.ContentModified) {
+            return;
+        }
+
         this.platform.log(`The form designer's request failed: ${(error as Error).message}`);
         this.post({ type: "problem", problem: vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message) });
     }
@@ -421,6 +426,20 @@ class Designer {
 </body>
 </html>`;
     }
+}
+
+// the platform gives up on drawing a form when it is asked for the same document again: two designers open on one form take turns.
+const turns = new Map<string, Promise<void>>();
+
+function inTurn(document: string, run: () => Promise<void>): Promise<void> {
+    const mine = (turns.get(document) ?? Promise.resolve()).then(run);
+    const settled = mine.catch(() => {}).then(() => {
+        if (turns.get(document) === settled) {
+            turns.delete(document);
+        }
+    });
+    turns.set(document, settled);
+    return mine;
 }
 
 /** A request whose answer only matters for the latest state: one runs at a time, and one more follows when it was asked for meanwhile. */

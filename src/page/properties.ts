@@ -77,7 +77,7 @@ export class PropertyList {
         row.dataset.name = property.name;
         row.dataset.description = property.description;
         if (!canSet) {
-            row.append(el("span", { class: "value" }, property.value ?? el("em", {}, this.strings.severalValues)));
+            row.append(el("span", { class: "value", title: property.display ?? property.value ?? undefined }, property.display ?? property.value ?? el("em", {}, this.strings.severalValues)));
             row.tabIndex = 0;
             row.setAttribute("aria-describedby", "property-description");
             return row;
@@ -118,7 +118,7 @@ export class PropertyList {
             type: "text", spellcheck: "false", inputmode: editor === "number" ? "decimal" : undefined, list: choices.length > 0 ? list : undefined,
             placeholder: value === null ? this.strings.severalValues : undefined,
         });
-        input.value = value ?? "";
+        input.value = property.display ?? value ?? "";
         if (choices.length > 0) {
             const options = el("datalist", { id: list }, ...choices.map(choice => new Option(choice.label, choice.value)));
             input.append(options);
