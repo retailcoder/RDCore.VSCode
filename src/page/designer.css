@@ -66,6 +66,7 @@ select, input { min-height: 22px; color: var(--vscode-input-foreground); backgro
 .handle.sw, .handle.s, .handle.se { top: 100%; }
 .handle.nw, .handle.se { cursor: nwse-resize; }
 .handle.ne, .handle.sw { cursor: nesw-resize; }
+.handles.flat :is(.n, .s), .handles.narrow :is(.e, .w) { display: none; }
 /* the form's corner stays where it is. */
 .handles.form :is(.nw, .n, .ne, .w, .sw) { display: none; }
 .rubber { position: absolute; z-index: 3; border: 1px dashed var(--vscode-focusBorder); pointer-events: none; }

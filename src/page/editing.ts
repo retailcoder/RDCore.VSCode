@@ -8,6 +8,9 @@ import type { Page } from "./main";
 // how far the mouse goes before a press is a drag.
 const DragDistance = 4;
 
+// the least height, or width, of a control that has handles in the middle of its long sides.
+const MiddleHandles = 12;
+
 /** What a drag does: called with the distance from where it began. */
 interface Drag {
     readonly from: Point;
@@ -23,6 +26,8 @@ export class Editing {
     private armed: ToolboxClass | undefined;
     private drag: Drag | undefined;
     private dragging = false;
+    // the control the mouse was pressed on: its handles may be under the mouse by the time the click ends.
+    private pressedOn: string | undefined;
     // the moves the arrow keys made since the last one the platform was asked for.
     private stepped: readonly Move[] | undefined;
 
@@ -157,6 +162,7 @@ export class Editing {
 
     private pressed(event: PointerEvent): void {
         this.dragging = false;
+        this.pressedOn = undefined;
         if (!this.canEdit || event.button !== 0) {
             return;
         }
@@ -176,6 +182,7 @@ export class Editing {
                 if (!page.selection.includes(key)) {
                     page.choose([key], { focus: true });
                 }
+                this.pressedOn = key;
                 this.begin(event, this.moveDrag(page.all.get(key)!));
             }
         }
@@ -213,10 +220,16 @@ export class Editing {
             // a click with a tool chosen puts its control there, in its own size.
             this.dragging = true;
             this.add(this.armed, this.onGrid(this.pointOf(event)));
+        } else if (this.pressedOn !== undefined) {
+            this.dragging = true;
+            if (this.page.selection.length !== 1) {
+                this.page.choose([this.pressedOn], { focus: true });
+            }
         }
+        this.pressedOn = undefined;
     }
 
-    /** Whether the click that follows a press belongs to a drag, which has already done its work. */
+    /** Whether the click that follows a press has nothing left to do: a drag, or the press itself, did its work. */
     tookClick(): boolean {
         const took = this.dragging;
         this.dragging = false;
@@ -482,7 +495,11 @@ export class Editing {
         const isForm = this.page.selection.length === 0;
         this.handles.hidden = !this.canEdit || !(isForm ? this.page.form?.canResize ?? true : control?.isShown && control.canResize);
         this.handles.classList.toggle("form", isForm);
-        setBox(this.handles, at ?? control?.bounds ?? this.page.formBounds);
+        const box = at ?? control?.bounds ?? this.page.formBounds;
+        setBox(this.handles, box);
+        // the middle handles of a thin control would cover it.
+        this.handles.classList.toggle("flat", box.height < MiddleHandles);
+        this.handles.classList.toggle("narrow", box.width < MiddleHandles);
         setAttributes(this.deleteButton, { disabled: isForm });
     }
 }
