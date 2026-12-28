@@ -174,9 +174,12 @@ export class Page {
         } else if (id === this.lastEdit) {
             this.toSelect = select.map(keyOf);
         }
+        // the last refusal's sentence goes, then a picture that waited says its own, and this edit's refusal comes last.
+        this.say(null);
         this.release();
-        // after the picture that waited, whose own sentence would take its place.
-        this.say(problem);
+        if (problem) {
+            this.say(problem);
+        }
     }
 
     /** Draws the boxes where moves put them, with what is in a container that moves; no move puts each back in its place. */
@@ -279,6 +282,7 @@ export class Page {
             setAttributes(box, { "aria-label": this.nameOf(control), title: this.nameOf(control) });
             box.classList.toggle("stand-in", control.standIn !== null);
             setBox(box, control.bounds);
+            box.classList.toggle("thin", Math.min(control.bounds.width, control.bounds.height) < 8);
             if (previous.nextElementSibling !== box) {
                 previous.after(box);
             }

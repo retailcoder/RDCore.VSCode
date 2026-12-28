@@ -2,7 +2,7 @@
 // (src/page) shows it. Nothing here knows a rule of RDForms.
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import { LSPErrorCodes, type WorkspaceEdit } from "vscode-languageclient/node";
+import { ErrorCodes, LSPErrorCodes, type WorkspaceEdit } from "vscode-languageclient/node";
 import {
     type ControlId,
     type EditAction,
@@ -154,6 +154,13 @@ class FormFiles implements vscode.Disposable {
     }
 }
 
+// a platform registers only the requests it answers: one it doesn't know is a later platform's.
+function problemOf(error: unknown): string {
+    return (error as { code?: unknown }).code === ErrorCodes.MethodNotFound
+        ? vscode.l10n.t("This version of the RDCore platform can't do that yet. Install a later one.")
+        : vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message);
+}
+
 function rangeOf(range: TextRange): vscode.Range {
     return new vscode.Range(positionOf(range.start), positionOf(range.end));
 }
@@ -287,7 +294,7 @@ class Designer {
             ({ select, problem } = await this.change(action));
         } catch (error) {
             this.platform.log(`The form designer's edit failed: ${(error as Error).message}`);
-            problem = vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message);
+            problem = problemOf(error);
         }
 
         this.post({ type: "edited", id, version: this.document.version, select, problem });
@@ -376,7 +383,7 @@ class Designer {
         }
 
         this.platform.log(`The form designer's request failed: ${(error as Error).message}`);
-        this.post({ type: "problem", problem: vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message) });
+        this.post({ type: "problem", problem: problemOf(error) });
     }
 
     // choosing a control shows its lines in the text beside it, when it is open: the designer keeps the focus.

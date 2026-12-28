@@ -19,6 +19,8 @@ button, select, input { font: inherit; color: inherit; }
 .surface.selected { outline: 2px solid var(--vscode-focusBorder); }
 .surface img { display: block; }
 .box { position: absolute; }
+/* a line has no height or no width: some room around it takes the mouse. */
+.box.thin::before { position: absolute; inset: -4px; content: ""; }
 .box:hover { outline: 1px dashed var(--vscode-focusBorder); }
 .box.selected { outline: 1px solid var(--vscode-focusBorder); }
 .box.last { outline-width: 2px; }
