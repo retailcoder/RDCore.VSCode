@@ -210,7 +210,7 @@ export class Page {
         const { toSelect } = this;
         this.toSelect = undefined;
         if (toSelect?.length && toSelect.every(key => this.all.has(key)) && toSelect.join("\n") !== this.selection.join("\n")) {
-            this.choose(toSelect, { focus: this.surface.contains(document.activeElement) || document.activeElement === document.body });
+            this.choose(toSelect, { focus: true });
         } else if (kept.length !== this.selection.length) {
             this.choose(kept, { reveal: false });
         } else {
