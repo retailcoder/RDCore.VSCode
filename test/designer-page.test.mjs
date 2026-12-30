@@ -82,6 +82,24 @@ test("an added control gets the focus when the user is on the form", () => {
     assert.equal(page.document.activeElement, page.box("cmdNew"));
 });
 
+test("a tool shows its class's icon as path data alone, and one without an icon keeps the room for it", () => {
+    const page = open();
+    const tool = { group: "Common", width: 80, height: 24 };
+    page.send({ type: "toolbox", classes: [{ ...tool, className: "Label", label: "Label", icon: "M2 2H14V14Z" },
+        { ...tool, className: "CheckBox", label: "CheckBox", icon: "" }, { ...tool, className: "Frame", label: "Frame" }] });
+
+    const tools = [...page.document.body.querySelectorAll(".tool")];
+    for (const button of tools) {
+        const [icon, label] = button.children;
+        assert.equal(icon.namespaceURI, "http://www.w3.org/2000/svg");
+        assert.equal(icon.getAttribute("viewBox"), "0 0 16 16");
+        assert.equal(icon.getAttribute("aria-hidden"), "true");
+        assert.equal(label.textContent, button.dataset.className);
+    }
+    assert.deepEqual(tools.map(button => button.children[0].children.map(path => [path.namespaceURI, path.tagName, path.getAttribute("d")])),
+        [[["http://www.w3.org/2000/svg", "PATH", "M2 2H14V14Z"]], [], []]);
+});
+
 test("the groups of the toolbox and the properties fold on a platform that has no code", () => {
     const page = open({ canCode: false });
     page.send({ type: "toolbox", classes: [{ className: "CommandButton", label: "Button", group: "Common", width: 80, height: 24 }] });

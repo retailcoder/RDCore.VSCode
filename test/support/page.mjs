@@ -285,6 +285,7 @@ class Select extends Element {
 export function loadPage({ state, onPost } = {}) {
     const document = {
         createElement: tag => new (tag === "input" ? Input : tag === "select" ? Select : Element)(document, tag),
+        createElementNS: (namespace, tag) => Object.assign(new Element(document, tag), { namespaceURI: namespace }),
         getElementById: id => document.body.querySelector(`#${id}`),
         querySelectorAll: selector => document.body.querySelectorAll(selector),
     };
