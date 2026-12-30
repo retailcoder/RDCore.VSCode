@@ -42,9 +42,13 @@ export class PropertyList {
         this.draw();
     }
 
-    /** The name the list shows for the selection, or nothing. */
-    get name(): string | null {
-        return this.last?.result.properties.find(property => property.name === NameProperty)?.value ?? null;
+    /** The name the list shows for these controls, or nothing when it is of others or has none. */
+    nameOf(controls: readonly ControlId[]): string | null {
+        return this.last && this.isOf(controls) ? (this.last.result.properties.find(property => property.name === NameProperty)?.value ?? null) : null;
+    }
+
+    private isOf(controls: readonly ControlId[]): boolean {
+        return this.last?.controls.map(keyOf).join("\n") === controls.map(keyOf).join("\n");
     }
 
     show(controls: readonly ControlId[], result: PropertiesResult): void {

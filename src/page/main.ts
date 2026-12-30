@@ -206,7 +206,7 @@ export class Page {
     askName(): void {
         if (this.canCode && this.selection.length <= 1) {
             const control = this.selected().at(-1)?.control ?? null;
-            this.post({ type: "askName", control, name: this.properties.name ?? control?.name ?? "" });
+            this.post({ type: "askName", control, name: this.properties.nameOf(this.idsOf(this.selection)) ?? control?.name ?? "" });
         }
     }
 
