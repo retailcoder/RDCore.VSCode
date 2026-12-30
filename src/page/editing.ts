@@ -425,6 +425,8 @@ export class Editing {
                 this.delete();
             } else if (event.key === "Enter" && !event.ctrlKey && this.canCode) {
                 this.openHandler();
+            } else if (event.key === "F2" && !event.ctrlKey && this.canCode) {
+                this.page.askName();
             } else if (event.key === "Tab" && !event.ctrlKey) {
                 this.page.walk(event.shiftKey ? -1 : 1);
             } else if (event.key === "Escape") {

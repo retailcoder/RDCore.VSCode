@@ -32,7 +32,8 @@ import {
     otherHalf,
     withPage,
 } from "./designer";
-import { type FlowHost, type Form, openHandler } from "./designerFlows";
+import { type FlowHost, type Form, openHandler, renameControl } from "./designerFlows";
+import { askName } from "./nameBox";
 
 const ViewType = "rdcore.formDesigner";
 
@@ -54,13 +55,18 @@ export interface DesignerPlatform {
 
 export function registerDesigner(context: vscode.ExtensionContext, platform: DesignerPlatform): void {
     const forms = new FormFiles();
+    const designers = new Set<Designer>();
     context.subscriptions.push(
         forms,
         vscode.window.registerCustomEditorProvider(ViewType, {
             resolveCustomTextEditor: (document, panel) => {
-                new Designer(context.extensionUri, document, panel, platform);
+                const designer = new Designer(context.extensionUri, document, panel, platform);
+                designers.add(designer);
+                panel.onDidDispose(() => designers.delete(designer));
             },
         }, { supportsMultipleEditorsPerDocument: true }),
+        // the designer's context menu (package.json, webview/context).
+        vscode.commands.registerCommand("rdcore.designer.renameControl", () => [...designers].find(designer => designer.active)?.askRename()),
         vscode.commands.registerCommand("rdcore.openFormDesigner", (uri?: vscode.Uri) => openDesigner(uri)),
         vscode.commands.registerCommand("rdcore.openFormText", async (uri?: vscode.Uri) => {
             const document = uri ?? activeFile();
@@ -254,6 +260,14 @@ class Designer {
         return [watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed)];
     }
 
+    get active(): boolean {
+        return this.panel.active;
+    }
+
+    askRename(): void {
+        this.post({ type: "askRename" });
+    }
+
     private post(message: ToPage): void {
         if (!this.disposed) {
             void this.panel.webview.postMessage(message);
@@ -287,6 +301,12 @@ class Designer {
             case "edit":
                 this.act(() => this.edit(message.id, message.action));
                 break;
+            case "rename":
+                this.act(() => this.rename(message.id, message.control, message.newName));
+                break;
+            case "askName":
+                await this.renameInBox(message.control, message.name);
+                break;
             case "handler":
                 this.act(() => this.openHandler(message.control, message.event));
                 break;
@@ -307,6 +327,13 @@ class Designer {
 
     private act(action: () => Promise<void>): void {
         this.acting = this.acting.then(action).catch(error => this.failed(error));
+    }
+
+    // as act, for who waits for the answer.
+    private inTurnOfActions<T>(action: () => Promise<T>): Promise<T> {
+        const done = this.acting.then(action);
+        this.acting = done.then(() => {}, () => {});
+        return done;
     }
 
     private get canEdit(): boolean {
@@ -375,6 +402,43 @@ class Designer {
             return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text.") };
         }
         return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
+    }
+
+    // a rename typed on the properties' Name line: the page is answered as for an edit, which it waits for.
+    private async rename(id: number, control: ControlId | null, newName: string): Promise<void> {
+        const { select, problem } = await this.renamed(control, newName);
+        this.post({ type: "edited", id, version: this.document.version, select: select ? [select] : [], problem });
+        if (problem) {
+            this.describing.ask();
+        }
+    }
+
+    // a rename by F2 or the context menu: the name is asked in a box, which stays while the platform refuses it.
+    private async renameInBox(control: ControlId | null, name: string): Promise<void> {
+        if (!this.canCode) {
+            return;
+        }
+
+        const prompt = name ? vscode.l10n.t("New name of {0}", name) : vscode.l10n.t("New name");
+        await askName(vscode.l10n.t("Rename"), prompt, name, async newName => {
+            if (newName === name) {
+                return null;
+            }
+            const { select, problem } = await this.inTurnOfActions(() => this.renamed(control, newName));
+            if (problem === null) {
+                this.post({ type: "renamed", version: this.document.version, select });
+            }
+            return problem;
+        });
+    }
+
+    private async renamed(control: ControlId | null, newName: string): Promise<{ select: ControlId | null; problem: string | null }> {
+        try {
+            return await renameControl(flowHost(this.platform), this.form, control, newName);
+        } catch (error) {
+            this.platform.log(`The form designer's rename failed: ${(error as Error).message}`);
+            return { select: null, problem: problemOf(error) };
+        }
     }
 
     // goes to the procedure that handles a control's event, which the platform writes when the module has none.
@@ -558,7 +622,7 @@ function pageStrings(): PageStrings {
         delete: vscode.l10n.t("Delete"),
         reset: vscode.l10n.t("Reset {0} to its default"),
         keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),
-        codeKeys: vscode.l10n.t("Enter or a double-click goes to the control's code."),
+        codeKeys: vscode.l10n.t("Enter or a double-click goes to the control's code, and F2 renames it."),
         event: vscode.l10n.t("Event"),
         chooseEvent: vscode.l10n.t("Go to an event…"),
         defaultEvent: vscode.l10n.t("(default)"),

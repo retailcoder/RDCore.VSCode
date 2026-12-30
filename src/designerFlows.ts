@@ -3,8 +3,10 @@
 import {
     type ControlId,
     type HandlerResult,
+    type RenameResult,
     type TextPosition,
     HandlerMethod,
+    RenameMethod,
     isStale,
 } from "./designer";
 
@@ -38,10 +40,10 @@ export interface Form {
  * good for the text it was made from. Nothing when the files kept changing.
  */
 export async function askOfSameText<T extends { readonly edit?: object | null }>(
-    host: FlowHost, form: Form, ask: (document: { uri: string; text: string }) => Promise<T>,
+    host: FlowHost, form: Form, ask: (document: { uri: string; text: string }) => Promise<T>, attempts = 3,
 ): Promise<T | undefined> {
     const versions = () => [host.versionOf(form.uri), host.versionOf(form.moduleUri)].join();
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
         const before = versions();
         const result = await ask({ uri: form.uri, text: form.text() });
         if (versions() === before && !(result.edit && isStale(result.edit, uri => host.versionOf(uri)))) {
@@ -71,4 +73,25 @@ export async function openHandler(
 
     await show(result.uri, result.position);
     return null;
+}
+
+/**
+ * Renames a control, or the form for null, by the platform's own rename: its handlers and uses follow. Gives the control under its new name, and the
+ * sentence to show when it couldn't.
+ */
+export async function renameControl(
+    host: FlowHost, form: Form, control: ControlId | null, newName: string,
+): Promise<{ select: ControlId | null; problem: string | null }> {
+    // asked once: when a file has moved on from the version the edit was made of, nothing is applied, and it is said.
+    const result = await askOfSameText(host, form, document => host.request<RenameResult>(RenameMethod, { ...document, control, newName }), 1);
+    if (!result) {
+        return { select: null, problem: host.words.changing };
+    }
+    if (result.problem !== null) {
+        return { select: null, problem: result.problem };
+    }
+    if (result.edit && !(await host.applyEdit(result.edit, true))) {
+        return { select: null, problem: host.words.codeNotChanged };
+    }
+    return { select: result.select, problem: null };
 }

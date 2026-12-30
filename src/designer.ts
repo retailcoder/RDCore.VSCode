@@ -7,6 +7,7 @@ export const ToolboxMethod = "rdcore/designer/toolbox";
 export const EditMethod = "rdcore/designer/edit";
 export const HandlerMethod = "rdcore/designer/handler";
 export const EventsMethod = "rdcore/designer/events";
+export const RenameMethod = "rdcore/designer/rename";
 
 /** The designer's version on a platform that shows a form, and on one that edits it too. */
 export const PreviewVersion = 1;
@@ -167,6 +168,14 @@ export interface EventsResult {
     readonly problem: string | null;
 }
 
+/** What renaming a control, or the form, changes, and the control under its new name. */
+export interface RenameResult {
+    // an LSP WorkspaceEdit of document changes, the versions included: renaming the form renames its files.
+    readonly edit: object | null;
+    readonly select: ControlId | null;
+    readonly problem: string | null;
+}
+
 /** The page's own words, in VS Code's language; {0} is a place for a value. */
 export type PageStrings = Readonly<Record<
     | "form"
@@ -201,6 +210,8 @@ export type FromPage =
     | { readonly type: "page"; readonly control: ControlId; readonly page: number }
     | { readonly type: "edit"; readonly id: number; readonly action: EditAction }
     | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
+    | { readonly type: "rename"; readonly id: number; readonly control: ControlId | null; readonly newName: string }
+    | { readonly type: "askName"; readonly control: ControlId | null; readonly name: string }
     | { readonly type: "openText"; readonly at: TextPosition | null };
 
 /** What the editor tells the page. A picture carries the version of the text it shows, and an answered edit the version it left the text at. */
@@ -212,7 +223,10 @@ export type ToPage =
     | { readonly type: "toolbox"; readonly classes: readonly ToolboxClass[] }
     | { readonly type: "events"; readonly control: ControlId | null; readonly result: EventsResult }
     | { readonly type: "edited"; readonly id: number; readonly version: number; readonly select: readonly ControlId[]; readonly problem: string | null }
-    | { readonly type: "select"; readonly control: ControlId };
+    | { readonly type: "select"; readonly control: ControlId }
+    // the editor's context menu asks to rename what is selected, and a rename asked in its box was done, leaving the text at a version.
+    | { readonly type: "askRename" }
+    | { readonly type: "renamed"; readonly version: number; readonly select: ControlId | null };
 
 /**
  * The designer's version a language server announces in its initialize result (capabilities.experimental.designer.version): 0 when it has none, as an

@@ -20,7 +20,8 @@ export class Page {
     readonly canvas = el("div", { class: "canvas" }, this.surface);
     readonly body = el("div", { class: "body" }, this.canvas);
     readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
-    readonly properties = new PropertyList(strings, (controls, property, value) => this.edit({ kind: "set", controls, property, value }));
+    readonly properties = new PropertyList(strings, (controls, property, value) => this.edit({ kind: "set", controls, property, value }),
+        (control, newName) => this.rename(control, newName));
     /** The controls on the form, back to front, and the form itself. */
     controls: readonly FormControl[] = [];
     form: FormItself | undefined;
@@ -28,6 +29,8 @@ export class Page {
     /** The keys of the selected controls, the last chosen at the end; none is the form itself. */
     selection: string[] = [];
     readonly editing: Editing;
+
+    private canCode = false;
 
     // the last picture's controls, which an edit the platform refused goes back to: `controls` has the moves it was asked for already.
     private drawn: readonly FormControl[] = [];
@@ -63,6 +66,12 @@ export class Page {
         document.body.append(this.problem, this.errors, lists, this.body);
 
         this.controlList.addEventListener("change", () => this.choose(this.controlList.value ? [this.controlList.value] : []));
+        this.controlList.addEventListener("keydown", event => {
+            if (event.key === "F2") {
+                event.preventDefault();
+                this.askName();
+            }
+        });
         this.pageList.addEventListener("change", () => {
             const control = this.withPages();
             if (control) {
@@ -162,6 +171,49 @@ export class Page {
         }
         this.asked.add(++this.lastEdit);
         this.post({ type: "edit", id: this.lastEdit, action });
+    }
+
+    // a rename is answered as an edit: what is shown waits for it.
+    private rename(control: ControlId | null, newName: string): void {
+        this.hold();
+        this.toSelect = undefined;
+        this.asked.add(++this.lastEdit);
+        this.post({ type: "rename", id: this.lastEdit, control, newName });
+    }
+
+    /** Asks the editor's box for the new name of the selected control, or of the form. */
+    askName(): void {
+        if (this.canCode && this.selection.length <= 1) {
+            const control = this.selected().at(-1)?.control ?? null;
+            this.post({ type: "askName", control, name: this.properties.name ?? control?.name ?? "" });
+        }
+    }
+
+    /** A rename asked in the editor's box was done: its control is selected, now or once a picture has it. */
+    renamed(version: number, select: ControlId | null): void {
+        this.newest = Math.max(this.newest, version);
+        if (select) {
+            const key = keyOf(select);
+            if (this.all.has(key)) {
+                this.choose([key]);
+            } else {
+                this.toSelect = [key];
+            }
+        }
+    }
+
+    /** Renaming by the context menu and F2, on a platform that renames. */
+    enableCode(canCode: boolean): void {
+        this.canCode = canCode;
+        this.markContext();
+    }
+
+    // what the editor's context menu goes by (package.json, webview/context).
+    private markContext(): void {
+        const context = this.canCode ? JSON.stringify({ webviewSection: "control", preventDefaultContextMenuItems: true }) : undefined;
+        for (const element of [this.surface, ...this.boxes.values()]) {
+            setAttributes(element, { "data-vscode-context": context });
+        }
     }
 
     edited(id: number, version: number, select: readonly ControlId[], problem: string | null): void {
@@ -292,6 +344,7 @@ export class Page {
             }
             previous = box;
         }
+        this.markContext();
     }
 
     private drawList(): void {
@@ -366,6 +419,15 @@ page.surface.addEventListener("click", event => {
         page.choose([key], { focus: true });
     }
 });
+// a right click, or the context menu's key, is of the control it is on: that one is selected for the menu.
+page.surface.addEventListener("contextmenu", event => {
+    const key = page.keyAt(event.target);
+    if (key === undefined) {
+        page.choose([], { focus: true });
+    } else if (page.selection.length !== 1 || page.selection[0] !== key) {
+        page.choose([key], { focus: true });
+    }
+});
 page.surface.addEventListener("keydown", event => {
     // a key that edits is the editing's, which hears it first.
     if (event.defaultPrevented) {
@@ -384,7 +446,8 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
         case "platform":
             page.editing.enable(data.canEdit, data.canCode);
             page.events.enable(data.canCode);
-            page.properties.enable(data.canEdit);
+            page.properties.enable(data.canEdit, data.canCode);
+            page.enableCode(data.canCode);
             break;
         case "toolbox":
             page.editing.showToolbox(data.classes);
@@ -397,6 +460,12 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             break;
         case "problem":
             page.say(data.problem);
+            break;
+        case "askRename":
+            page.askName();
+            break;
+        case "renamed":
+            page.renamed(data.version, data.select);
             break;
         case "events":
             page.events.show(data.control, data.result);

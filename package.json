@@ -536,6 +536,11 @@
         "title": "%command.openFormText.title%",
         "category": "RDCore",
         "icon": "$(go-to-file)"
+      },
+      {
+        "command": "rdcore.designer.renameControl",
+        "title": "%command.renameControl.title%",
+        "category": "RDCore"
       }
     ],
     "customEditors": [
@@ -563,7 +568,17 @@
           "group": "navigation"
         }
       ],
+      "webview/context": [
+        {
+          "command": "rdcore.designer.renameControl",
+          "when": "webviewId == 'rdcore.formDesigner' && webviewSection == 'control'"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "rdcore.designer.renameControl",
+          "when": "false"
+        },
         {
           "command": "rdcore.openFormText",
           "when": "activeCustomEditorId == rdcore.formDesigner"

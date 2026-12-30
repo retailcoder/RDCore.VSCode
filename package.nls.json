@@ -5,6 +5,7 @@
   "command.restartServer.title": "Restart the Language Server",
   "command.openFormDesigner.title": "Open the Form Designer",
   "command.openFormText.title": "Open the Form's Text Beside",
+  "command.renameControl.title": "Rename…",
   "formDesigner.displayName": "Form Designer (RDForms)",
   "debugger.module.description": "The programmatic name of the module that has the entry point. Leave it out to run the one standard module that declares the entry point.",
   "debugger.entryPoint.description": "The name of the procedure the program starts with.",

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { openHandler } = createRequire(import.meta.url)("../out/designerFlows.js");
+const { openHandler, renameControl } = createRequire(import.meta.url)("../out/designerFlows.js");
 
 const form = { uri: "file:///lab/Main.xaml", moduleUri: "file:///lab/Main.rdform", text: () => "<Form/>" };
 const words = { changing: "changing", codeNotChanged: "code not changed" };
@@ -80,4 +80,44 @@ test("files that keep changing end with a sentence, and nothing is applied", asy
     const host = editor([changing, changing, changing, changing]);
     assert.equal(await run(host), words.changing);
     assert.deepEqual(host.done.map(([what]) => what), ["request", "request", "request"]);
+});
+
+const rename = (host, to = "cmdSave") => renameControl(host, form, control, to);
+const renamed = { edit: { documentChanges: [] }, select: { name: "cmdSave", index: null }, problem: null };
+
+test("a rename applies the platform's edit as a refactoring, and gives the control under its new name", async () => {
+    const host = editor([renamed]);
+    assert.deepEqual(await rename(host), { select: renamed.select, problem: null });
+    assert.deepEqual(host.done, [
+        ["request", "rdcore/designer/rename", { uri: form.uri, text: "<Form/>", control, newName: "cmdSave" }],
+        ["apply", renamed.edit, true],
+    ]);
+});
+
+test("a refused rename gives the platform's sentence and changes nothing", async () => {
+    const host = editor([{ edit: null, select: null, problem: "cmdSave is taken" }]);
+    assert.deepEqual(await rename(host), { select: null, problem: "cmdSave is taken" });
+    assert.equal(host.done.length, 1);
+});
+
+test("a rename VS Code refuses says so and selects nothing", async () => {
+    assert.deepEqual(await rename(editor([renamed], { applies: false })), { select: null, problem: words.codeNotChanged });
+});
+
+test("a rename made of a version a file has moved on from is applied by nobody, asked once, and said", async () => {
+    const stale = { ...renamed, edit: { documentChanges: [{ textDocument: { uri: form.moduleUri, version: 3 }, edits: [] }] } };
+    const typedMeanwhile = versions => (versions[form.uri]++, renamed);
+    for (const answer of [stale, typedMeanwhile]) {
+        const host = editor([answer, renamed], { versions: { [form.uri]: 1, [form.moduleUri]: 4 } });
+        assert.deepEqual(await rename(host), { select: null, problem: words.changing });
+        assert.deepEqual(host.done.map(([what]) => what), ["request"]);
+    }
+});
+
+test("a rename's edit of a file that isn't open, or names no version, is applied", async () => {
+    const edit = { documentChanges: [{ kind: "rename", oldUri: "file:///lab/A.xaml", newUri: "file:///lab/B.xaml" },
+        { textDocument: { uri: "file:///lab/B.xaml", version: null }, edits: [] }, { textDocument: { uri: "file:///lab/Other.bas", version: 9 }, edits: [] }] };
+    const host = editor([{ ...renamed, edit }]);
+    assert.equal((await rename(host)).problem, null);
+    assert.deepEqual(host.done.at(-1), ["apply", edit, true]);
 });

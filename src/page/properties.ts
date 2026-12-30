@@ -4,6 +4,10 @@ import { type ControlId, type FormProperty, type PageStrings, type PropertiesRes
 import { el, format } from "./dom";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null) => void;
+type Rename = (control: ControlId | null, newName: string) => void;
+
+// the property that names a control: it is changed by the rename, so that the code follows.
+const NameProperty = "Name";
 
 export class PropertyList {
     private readonly title = el("h2");
@@ -11,11 +15,12 @@ export class PropertyList {
     private readonly description = el("div", { class: "description", id: "property-description" });
     readonly element = el("section", { class: "properties" }, this.title, this.rows, this.description);
     private canEdit = false;
+    private canCode = false;
     private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
     // the field whose text the user is changing: the list is not made again under it.
     private typing: HTMLElement | undefined;
 
-    constructor(private readonly strings: PageStrings, private readonly set: SetProperty) {
+    constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename) {
         this.rows.addEventListener("focusin", event => this.describe(event.target));
         this.rows.addEventListener("click", event => this.describe(event.target));
         this.rows.addEventListener("input", event => (this.typing = event.target as HTMLElement));
@@ -29,9 +34,15 @@ export class PropertyList {
         });
     }
 
-    enable(canEdit: boolean): void {
+    enable(canEdit: boolean, canCode: boolean): void {
         this.canEdit = canEdit;
+        this.canCode = canCode;
         this.draw();
+    }
+
+    /** The name the list shows for the selection, or nothing. */
+    get name(): string | null {
+        return this.last?.result.properties.find(property => property.name === NameProperty)?.value ?? null;
     }
 
     show(controls: readonly ControlId[], result: PropertiesResult): void {
@@ -71,7 +82,8 @@ export class PropertyList {
     }
 
     private row(controls: readonly ControlId[], property: FormProperty): HTMLElement {
-        const canSet = this.canEdit && !property.isReadOnly && property.editor !== "none";
+        const renames = this.canCode && controls.length <= 1 && property.name === NameProperty;
+        const canSet = renames || (this.canEdit && !property.isReadOnly && property.editor !== "none");
         const row = el("div", { class: "property" }, el("span", { class: "name", title: property.name }, property.name));
         row.classList.toggle("changed", !property.isDefault);
         row.dataset.name = property.name;
@@ -86,9 +98,15 @@ export class PropertyList {
         const field = this.field(property);
         field.setAttribute("aria-label", property.name);
         field.setAttribute("aria-describedby", "property-description");
-        field.addEventListener("change", () => this.set(controls, property.name, field.value));
+        field.addEventListener("change", () => {
+            if (!renames) {
+                this.set(controls, property.name, field.value);
+            } else if (field.value !== property.value) {
+                this.rename(controls[0] ?? null, field.value);
+            }
+        });
         row.append(field, ...field.querySelectorAll("datalist"));
-        if (!property.isDefault) {
+        if (!property.isDefault && !renames) {
             const label = format(this.strings.reset, property.name);
             const reset = el("button", { type: "button", class: "reset", "aria-label": label, title: label }, "↺");
             reset.addEventListener("click", () => this.set(controls, property.name, null));
