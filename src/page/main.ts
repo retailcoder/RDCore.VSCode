@@ -50,6 +50,10 @@ export class Page {
     // what the last edit selects, once a picture has it.
     private toSelect: readonly string[] | undefined;
 
+    // the platform's sentence about the last picture, and the refusal of a handler that may be over it.
+    private pictureProblem: string | null = null;
+    private refusal: string | undefined;
+
     private readonly boxes = new Map<string, HTMLElement>();
     private readonly problem = el("div", { class: "problem", role: "status" }, strings.drawing);
     private readonly errors = el("ul", { class: "errors", "aria-label": strings.errors });
@@ -274,7 +278,18 @@ export class Page {
         this.controlList.focus();
     }
 
+    /** What came of going to a handler. A refusal goes once a later one works. */
+    handled(problem: string | null): void {
+        if (problem !== null) {
+            this.refusal = problem;
+            this.say(problem);
+        } else if (this.refusal !== undefined && this.problem.textContent === this.refusal) {
+            this.say(this.pictureProblem);
+        }
+    }
+
     private show(result: ShowResult): void {
+        this.pictureProblem = result.problem;
         this.say(result.problem);
         this.errors.replaceChildren(...result.errors.map(({ range, message }) => {
             const button = el("button", { type: "button", class: "link" }, format(strings.errorAt, range.start.line + 1, message));
@@ -483,6 +498,9 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             break;
         case "problem":
             page.say(data.problem);
+            break;
+        case "handled":
+            page.handled(data.problem);
             break;
         case "folded":
             page.folds.set(data.groups);

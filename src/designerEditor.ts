@@ -527,10 +527,7 @@ class Designer {
 
         const problem = await openHandler(flowHost(this.platform), this.form, control, event,
             (uri, at) => showCode(this.platform.uriOf(uri), positionOf(at)));
-        // only a refusal is said: the sentence of a document with errors stays.
-        if (problem !== null) {
-            this.post({ type: "problem", problem });
-        }
+        this.post({ type: "handled", problem });
     }
 
     // why the platform can't show the form now, in a sentence, or nothing when it can.

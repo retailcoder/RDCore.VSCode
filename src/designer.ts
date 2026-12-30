@@ -286,8 +286,10 @@ export type ToPage =
     | { readonly type: "events"; readonly control: ControlId | null; readonly result: EventsResult }
     | { readonly type: "edited"; readonly id: number; readonly version: number; readonly select: readonly ControlId[]; readonly problem: string | null }
     | { readonly type: "select"; readonly control: ControlId }
-    // the editor's context menu asks to rename what is selected, and a rename asked in its box was done, leaving the text at a version.
     | { readonly type: "folded"; readonly groups: readonly string[] }
+    // what came of going to a handler: the platform's refusal, or nothing when it worked.
+    | { readonly type: "handled"; readonly problem: string | null }
+    // the editor's context menu asks to rename what is selected, and a rename asked in its box was done, leaving the text at a version.
     | { readonly type: "askRename" }
     | { readonly type: "renamed"; readonly version: number; readonly select: ControlId | null };
 
