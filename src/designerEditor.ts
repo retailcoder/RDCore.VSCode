@@ -448,7 +448,7 @@ class Designer {
         return {
             words: {
                 changing: vscode.l10n.t("The form's files were changing at the same time. Try again."),
-                codeNotChanged: vscode.l10n.t("VS Code didn't change the form's code."),
+                codeNotChanged: vscode.l10n.t("VS Code didn't change the form's code. Try again."),
             },
             request: (method, params) => this.request(method, params as AboutControls),
             versionOf: uri => openDocument(this.platform.uriOf(uri))?.version,
@@ -536,7 +536,7 @@ class Designer {
 
             const edit = new vscode.WorkspaceEdit();
             edit.set(this.document.uri, result.edits.map(({ range, newText }) => vscode.TextEdit.replace(rangeOf(range), newText)));
-            return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text.") };
+            return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text. Try again.") };
         }
         return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
     }
