@@ -1,0 +1,74 @@
+// What the designer does with the code: the steps between a choice of the user's and the files that change. The platform decides what changes; here it is
+// only asked, about the text as it is, and its answer applied. No VS Code API, so the tests run the very same code.
+import {
+    type ControlId,
+    type HandlerResult,
+    type TextPosition,
+    HandlerMethod,
+    isStale,
+} from "./designer";
+
+/** The sentences of the editor's own, in VS Code's language. */
+export interface FlowWords {
+    /** The files kept changing while the platform was asked. */
+    readonly changing: string;
+    /** VS Code refused the edit of the code. */
+    readonly codeNotChanged: string;
+}
+
+/** What the flows take of VS Code. A file is named by its URI as the platform has it. */
+export interface FlowHost {
+    readonly words: FlowWords;
+    request<T>(method: string, params: unknown): Promise<T>;
+    /** The version of an open document, or undefined when it isn't open. */
+    versionOf(uri: string): number | undefined;
+    /** Applies a WorkspaceEdit of the platform's; a refactoring is saved or not as VS Code is set to. */
+    applyEdit(edit: object, refactoring: boolean): Promise<boolean>;
+}
+
+/** A form's two files: its document, whose text the requests carry, and its module, which the platform reads as the editor has it. */
+export interface Form {
+    readonly uri: string;
+    readonly moduleUri: string;
+    text(): string;
+}
+
+/**
+ * Asks the platform about the form's text, and asks again when the document, the module or a file its edit changes was changed meanwhile: an edit is only
+ * good for the text it was made from. Nothing when the files kept changing.
+ */
+export async function askOfSameText<T extends { readonly edit?: object | null }>(
+    host: FlowHost, form: Form, ask: (document: { uri: string; text: string }) => Promise<T>,
+): Promise<T | undefined> {
+    const versions = () => [host.versionOf(form.uri), host.versionOf(form.moduleUri)].join();
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const before = versions();
+        const result = await ask({ uri: form.uri, text: form.text() });
+        if (versions() === before && !(result.edit && isStale(result.edit, uri => host.versionOf(uri)))) {
+            return result;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Goes to the procedure that handles a control's event, which the platform writes when the module has none; a null event is the class's default one, and
+ * a null control the form. Gives the sentence to show when it couldn't.
+ */
+export async function openHandler(
+    host: FlowHost, form: Form, control: ControlId | null, event: string | null, show: (uri: string, at: TextPosition) => Promise<void>,
+): Promise<string | null> {
+    const result = await askOfSameText(host, form, document => host.request<HandlerResult>(HandlerMethod, { ...document, control, event }));
+    if (!result) {
+        return host.words.changing;
+    }
+    if (result.problem !== null || !result.uri || !result.position) {
+        return result.problem;
+    }
+    if (result.edit && !(await host.applyEdit(result.edit, false))) {
+        return host.words.codeNotChanged;
+    }
+
+    await show(result.uri, result.position);
+    return null;
+}

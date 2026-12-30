@@ -9,7 +9,6 @@ import {
     type EditResult,
     type FormControl,
     type FromPage,
-    type HandlerResult,
     type PageStrings,
     type PropertiesResult,
     type SelectedPage,
@@ -19,8 +18,8 @@ import {
     type ToPage,
     type ToolboxResult,
     EditMethod,
+    CodeVersion,
     EditingVersion,
-    HandlerMethod,
     PreviewVersion,
     PropertiesMethod,
     ShowMethod,
@@ -31,6 +30,7 @@ import {
     otherHalf,
     withPage,
 } from "./designer";
+import { type FlowHost, type Form, openHandler } from "./designerFlows";
 
 const ViewType = "rdcore.formDesigner";
 
@@ -42,8 +42,8 @@ export interface DesignerPlatform {
     /** The designer's version the server announces, 0 on an older platform; "starting" before it answers, and nothing when no server runs. */
     version(): number | "starting" | undefined;
     request<T>(method: string, params: unknown): Promise<T>;
-    /** Applies an edit of the server's, of several files. */
-    applyEdit(edit: WorkspaceEdit): Promise<boolean>;
+    /** Applies an edit of the server's, of several files; a refactoring is saved or not as VS Code is set to. */
+    applyEdit(edit: WorkspaceEdit, refactoring: boolean): Promise<boolean>;
     /** The URI the server gave, as VS Code has it. */
     uriOf(uri: string): vscode.Uri;
     readonly onDidChange: vscode.Event<void>;
@@ -155,12 +155,8 @@ class FormFiles implements vscode.Disposable {
 }
 
 // a platform registers only the requests it answers: one it doesn't know is a later platform's.
-function isUnknownRequest(error: unknown): boolean {
-    return (error as { code?: unknown }).code === ErrorCodes.MethodNotFound;
-}
-
 function problemOf(error: unknown): string {
-    return isUnknownRequest(error)
+    return (error as { code?: unknown }).code === ErrorCodes.MethodNotFound
         ? vscode.l10n.t("This version of the RDCore platform can't do that yet. Install a later one.")
         : vscode.l10n.t("The platform didn't answer: {0}", (error as Error).message);
 }
@@ -171,6 +167,30 @@ function rangeOf(range: TextRange): vscode.Range {
 
 function positionOf(position: TextPosition): vscode.Position {
     return new vscode.Position(position.line, position.character);
+}
+
+function flowHost(platform: DesignerPlatform): FlowHost {
+    return {
+        words: {
+            changing: vscode.l10n.t("The form's files were changing at the same time. Try again."),
+            codeNotChanged: vscode.l10n.t("VS Code didn't change the form's code."),
+        },
+        request: (method, params) => platform.request(method, params),
+        versionOf: uri => openDocument(platform.uriOf(uri))?.version,
+        applyEdit: (edit, refactoring) => platform.applyEdit(edit as WorkspaceEdit, refactoring),
+    };
+}
+
+function openDocument(uri: vscode.Uri): vscode.TextDocument | undefined {
+    const target = uri.toString();
+    return vscode.workspace.textDocuments.find(document => document.uri.toString() === target);
+}
+
+// a file in the group it is open in already, or else where the user is, with the cursor at a position.
+async function showCode(uri: vscode.Uri, at: vscode.Position): Promise<void> {
+    const open = vscode.window.tabGroups.all.find(group =>
+        group.tabs.some(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri.toString()));
+    await vscode.window.showTextDocument(uri, { viewColumn: open?.viewColumn, selection: new vscode.Range(at, at) });
 }
 
 /** One designer open on a form's document. */
@@ -249,7 +269,7 @@ class Designer {
                 this.act(() => this.edit(message.id, message.action));
                 break;
             case "handler":
-                this.act(() => this.openHandler(message.control));
+                this.act(() => this.openHandler(message.control, message.event));
                 break;
             case "openText":
                 await showText(this.document.uri, message.at ? new vscode.Range(positionOf(message.at), positionOf(message.at)) : undefined);
@@ -274,14 +294,24 @@ class Designer {
         return typeof version === "number" && version >= EditingVersion;
     }
 
-    // tells the page whether the platform edits forms, and what its toolbox has.
+    private get canCode(): boolean {
+        const version = this.platform.version();
+        return typeof version === "number" && version >= CodeVersion;
+    }
+
+    private get form(): Form {
+        const module = this.document.uri.with({ path: otherHalf(this.document.uri.path) ?? this.document.uri.path });
+        return { uri: this.document.uri.toString(), moduleUri: module.toString(), text: () => this.document.getText() };
+    }
+
+    // tells the page what the platform does, and what its toolbox has.
     private announce(): void {
-        const { canEdit } = this;
+        const { canEdit, canCode } = this;
         if (!this.ready) {
             return;
         }
 
-        this.post({ type: "platform", canEdit });
+        this.post({ type: "platform", canEdit, canCode });
         if (canEdit) {
             this.act(async () => {
                 const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, {});
@@ -327,29 +357,15 @@ class Designer {
         return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
     }
 
-    // the procedure that handles a control's event, which the platform writes when the module has none.
-    // a platform that doesn't open handlers yet leaves a double-click without effect.
-    private async openHandler(control: ControlId | null): Promise<void> {
-        let result: HandlerResult;
-        try {
-            result = await this.platform.request<HandlerResult>(HandlerMethod, { uri: this.document.uri.toString(), text: this.document.getText(), control, event: null });
-        } catch (error) {
-            if (isUnknownRequest(error)) {
-                return;
-            }
-            throw error;
-        }
-        if (result.problem !== null || !result.uri || !result.position) {
-            this.post({ type: "problem", problem: result.problem });
-            return;
-        }
-        if (result.edit && !(await this.platform.applyEdit(result.edit as WorkspaceEdit))) {
-            this.post({ type: "problem", problem: vscode.l10n.t("VS Code didn't change the form's code.") });
+    // goes to the procedure that handles a control's event, which the platform writes when the module has none.
+    private async openHandler(control: ControlId | null, event: string | null): Promise<void> {
+        if (!this.canCode) {
             return;
         }
 
-        const at = positionOf(result.position);
-        await vscode.window.showTextDocument(this.platform.uriOf(result.uri), { selection: new vscode.Range(at, at) });
+        const problem = await openHandler(flowHost(this.platform), this.form, control, event,
+            (uri, at) => showCode(this.platform.uriOf(uri), positionOf(at)));
+        this.post({ type: "problem", problem });
     }
 
     // why the platform can't show the form now, in a sentence, or nothing when it can.
@@ -511,5 +527,6 @@ function pageStrings(): PageStrings {
         delete: vscode.l10n.t("Delete"),
         reset: vscode.l10n.t("Reset {0} to its default"),
         keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),
+        codeKeys: vscode.l10n.t("Enter or a double-click goes to the control's code."),
     };
 }

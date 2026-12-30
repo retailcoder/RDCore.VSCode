@@ -10,6 +10,8 @@ export const HandlerMethod = "rdcore/designer/handler";
 /** The designer's version on a platform that shows a form, and on one that edits it too. */
 export const PreviewVersion = 1;
 export const EditingVersion = 2;
+/** The version on a platform whose designer reaches the code: handlers, events, rename and new forms. */
+export const CodeVersion = 3;
 
 /** A control of a form: its name, and its index in a control array. The form itself is null. */
 export interface ControlId {
@@ -170,7 +172,8 @@ export type PageStrings = Readonly<Record<
     | "snap"
     | "delete"
     | "reset"
-    | "keys", string>>;
+    | "keys"
+    | "codeKeys", string>>;
 
 /** What the page asks of the editor. */
 export type FromPage =
@@ -179,12 +182,12 @@ export type FromPage =
     | { readonly type: "select"; readonly controls: readonly ControlId[]; readonly reveal: boolean }
     | { readonly type: "page"; readonly control: ControlId; readonly page: number }
     | { readonly type: "edit"; readonly id: number; readonly action: EditAction }
-    | { readonly type: "handler"; readonly control: ControlId | null }
+    | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
     | { readonly type: "openText"; readonly at: TextPosition | null };
 
 /** What the editor tells the page. A picture carries the version of the text it shows, and an answered edit the version it left the text at. */
 export type ToPage =
-    | { readonly type: "platform"; readonly canEdit: boolean }
+    | { readonly type: "platform"; readonly canEdit: boolean; readonly canCode: boolean }
     | { readonly type: "shown"; readonly version: number; readonly result: ShowResult }
     | { readonly type: "problem"; readonly problem: string | null }
     | { readonly type: "properties"; readonly controls: readonly ControlId[]; readonly result: PropertiesResult }
@@ -200,6 +203,15 @@ export function designerVersion(capabilities: unknown): number {
     const experimental = (capabilities as { experimental?: { designer?: { version?: unknown } } } | undefined)?.experimental;
     const version = experimental?.designer?.version;
     return typeof version === "number" ? version : 0;
+}
+
+/** Whether an LSP WorkspaceEdit was made from another version of an open document than the one there is now. */
+export function isStale(edit: object, versionOf: (uri: string) => number | undefined): boolean {
+    const { documentChanges } = edit as { documentChanges?: readonly { textDocument?: { uri: string; version: number | null } }[] };
+    return (documentChanges ?? []).some(({ textDocument }) => {
+        const now = textDocument && versionOf(textDocument.uri);
+        return now !== undefined && typeof textDocument!.version === "number" && textDocument!.version !== now;
+    });
 }
 
 /** A control as one string, to compare it and to keep it in a map. */

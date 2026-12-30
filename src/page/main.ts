@@ -377,7 +377,7 @@ page.surface.addEventListener("keydown", event => {
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
         case "platform":
-            page.editing.enable(data.canEdit);
+            page.editing.enable(data.canEdit, data.canCode);
             page.properties.enable(data.canEdit);
             break;
         case "toolbox":

@@ -75,7 +75,8 @@ const designerPlatform: DesignerPlatform = {
         }
         return client.sendRequest(method, params);
     },
-    applyEdit: async edit => vscode.workspace.applyEdit(await client!.protocol2CodeConverter.asWorkspaceEdit(edit)),
+    applyEdit: async (edit, refactoring) =>
+        vscode.workspace.applyEdit(await client!.protocol2CodeConverter.asWorkspaceEdit(edit), { isRefactoring: refactoring }),
     uriOf,
     onDidChange: designerChanged.event,
     log: message => output.appendLine(message),

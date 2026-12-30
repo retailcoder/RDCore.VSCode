@@ -22,6 +22,7 @@ interface Drag {
 
 export class Editing {
     private canEdit = false;
+    private canCode = false;
     private snapping = true;
     private armed: ToolboxClass | undefined;
     private drag: Drag | undefined;
@@ -62,7 +63,7 @@ export class Editing {
 
         surface.addEventListener("pointerdown", event => this.pressed(event));
         surface.addEventListener("dblclick", event => {
-            if (this.canEdit && !(event.target as HTMLElement).dataset.handle) {
+            if (this.canCode && !(event.target as HTMLElement).dataset.handle) {
                 this.openHandler();
             }
         });
@@ -80,7 +81,7 @@ export class Editing {
                 this.arm(undefined);
             }
         }, { capture: true });
-        this.enable(false);
+        this.enable(false, false);
     }
 
     get enabled(): boolean {
@@ -88,8 +89,9 @@ export class Editing {
     }
 
     /** Shows the tools on a platform that edits, and nothing of them on one that doesn't. */
-    enable(canEdit: boolean): void {
+    enable(canEdit: boolean, canCode: boolean): void {
         this.canEdit = canEdit;
+        this.canCode = canCode;
         if (canEdit) {
             document.body.prepend(this.toolbar);
             this.page.body.prepend(this.toolbox);
@@ -98,7 +100,8 @@ export class Editing {
             this.toolbar.remove();
             this.toolbox.remove();
         }
-        this.page.surface.setAttribute("aria-description", canEdit ? this.page.strings.keys : "");
+        const { keys, codeKeys } = this.page.strings;
+        this.page.surface.setAttribute("aria-description", canEdit ? (canCode ? `${keys} ${codeKeys}` : keys) : "");
         this.drawHandles();
     }
 
@@ -404,7 +407,7 @@ export class Editing {
     }
 
     private openHandler(): void {
-        this.page.post({ type: "handler", control: this.page.selected().at(-1)?.control ?? null });
+        this.page.post({ type: "handler", control: this.page.selected().at(-1)?.control ?? null, event: null });
     }
 
     private key(event: KeyboardEvent): void {
@@ -420,7 +423,7 @@ export class Editing {
             this.sendSteps();
             if (event.key === "Delete" && !event.ctrlKey && !event.shiftKey) {
                 this.delete();
-            } else if (event.key === "Enter" && !event.ctrlKey) {
+            } else if (event.key === "Enter" && !event.ctrlKey && this.canCode) {
                 this.openHandler();
             } else if (event.key === "Tab" && !event.ctrlKey) {
                 this.page.walk(event.shiftKey ? -1 : 1);
