@@ -110,7 +110,7 @@ export interface FormFont {
     readonly name: string;
     /** In points. */
     readonly size: number;
-    /** It decides over isBold, for who reads it. */
+    /** For a reader of the font, it wins over isBold. */
     readonly weight: number;
     readonly isBold: boolean;
     readonly isItalic: boolean;
@@ -157,7 +157,7 @@ export type EditAction =
         readonly left: number; readonly top: number; readonly width: number | null; readonly height: number | null;
     }
     | { readonly kind: "delete"; readonly controls: readonly ControlId[] }
-    // a font is set whole, with no value; neither is back to the default.
+    // a font is set whole, with no value; with neither, the property goes back to its default.
     | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null; readonly font?: FormFont };
 
 export interface EditResult {

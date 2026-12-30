@@ -126,6 +126,7 @@ Une plateforme dont le concepteur atteint le code, une version après v0.7.2-alp
 
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
+- **Groupes :** les groupes de la boîte à outils et des propriétés se replient, et restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
 
@@ -144,13 +145,12 @@ Décochez **Aligner sur la grille** pour désactiver la grille. Avec une platefo
 
 ### Le code d'un formulaire
 
-- **Procédures d'événement :** double-cliquez sur un contrôle, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
-- **Événements :** la liste au-dessus du formulaire contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. En choisir un mène à sa procédure.
-- **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations.
-- **Groupes :** les groupes de la boîte à outils et des propriétés se replient, et restent comme vous les avez laissés.
-- **Police :** le bouton à côté d'une police ouvre un dialogue avec son nom, sa taille et ses styles.
-- **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche le rang de chaque contrôle à côté de lui.
-- **Nouveau formulaire :** **RDCore: Nouveau formulaire…** est dans la palette de commandes, le menu **New File…** et le menu contextuel d'un dossier dans l'explorateur. La commande crée le `.rdform` et le `.xaml` ensemble, si bien qu'une seule annulation retire les deux, et ouvre le concepteur.
+- **Procédures d'événement :** double-cliquez sur un contrôle ou sur le formulaire, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
+- **Événements :** la liste au-dessus du formulaire contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. En choisir un mène à sa procédure, comme un double-clic.
+- **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations. Le formulaire se renomme de la même façon, et ses deux fichiers avec lui.
+- **Police :** le bouton à côté d'une police ouvre une boîte de dialogue avec son nom, sa taille et ses styles.
+- **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche, à côté de chaque contrôle où la touche Tab s'arrête, son rang.
+- **Nouveau formulaire :** **RDCore: Nouveau formulaire…** est dans la palette de commandes, le menu **New File…** et le menu contextuel d'un dossier dans l'explorateur. La commande demande un nom, crée le `.rdform` et le `.xaml` ensemble, si bien qu'une seule annulation retire les deux, et ouvre le concepteur.
 
 ## Déboguer
 

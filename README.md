@@ -126,6 +126,7 @@ A platform whose designer reaches the code, a release after v0.7.2-alpha, adds w
 
 - **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
+- **Groups:** the groups of the toolbox and of the properties fold, and stay as you left them.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
 - **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
 
@@ -144,13 +145,12 @@ Clear **Snap to grid** to turn the grid off. With a platform of v0.7.2-alpha, re
 
 ### The code of a form
 
-- **Event procedures:** double-click a control, or press Enter, to go to the procedure of its default event. The platform writes it when the module has none, and you save it as any other change.
-- **Events:** the list over the form has the events of the selected control, or of the form. The ones the module handles are in bold, and the default one is marked. Choosing one goes to its procedure.
-- **Rename:** press F2, use **Rename…** in the context menu, or change the **Name** property. The platform renames the control with its event procedures and its uses.
-- **Groups:** the groups of the toolbox and of the properties fold, and stay as you left them.
+- **Event procedures:** double-click a control or the form, or press Enter, to go to the procedure of its default event. The platform writes it when the module has none, and you save it as any other change.
+- **Events:** the list over the form has the events of the selected control, or of the form. The ones the module handles are in bold, and the default one is marked. Choosing one goes to its procedure, as a double-click does.
+- **Rename:** press F2, use **Rename…** in the context menu, or change the **Name** property. The platform renames the control with its event procedures and its uses. The form is renamed the same way, and its two files with it.
 - **Font:** the button beside a font opens a dialog with its name, size and styles.
-- **Tab order:** the **Tab order** button shows each control's turn beside it.
-- **New form:** **RDCore: New Form…** is in the Command Palette, the **New File…** menu and a folder's context menu in the Explorer. It makes the `.rdform` and the `.xaml` together, so one undo removes both, and opens the designer.
+- **Tab order:** the **Tab order** button shows, beside each control the Tab key stops on, its turn.
+- **New form:** **RDCore: New Form…** is in the Command Palette, the **New File…** menu and a folder's context menu in the Explorer. It asks for a name, makes the `.rdform` and the `.xaml` together, so one undo removes both, and opens the designer.
 
 ## Debugging
 

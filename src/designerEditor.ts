@@ -127,7 +127,7 @@ async function makeForm(platform: DesignerPlatform, given: vscode.Uri | undefine
     const host: NewFormHost = {
         words: {
             exists: vscode.l10n.t("A file of that name is in the folder already."),
-            notCreated: vscode.l10n.t("VS Code didn't make the form's files."),
+            notCreated: vscode.l10n.t("VS Code didn't make the form's files. Try again."),
         },
         request: (method, params) => platform.request(method, params),
         askName: (proposed, accept) => askName(vscode.l10n.t("New Form"), prompt, proposed, name => accept(name).catch(problemOf)),
@@ -406,7 +406,7 @@ class Designer {
         this.acting = this.acting.then(action).catch(error => this.failed(error));
     }
 
-    // as act, for who waits for the answer.
+    // as act, for a caller that waits for the answer.
     private inTurnOfActions<T>(action: () => Promise<T>): Promise<T> {
         const done = this.acting.then(action);
         this.acting = done.then(() => {}, () => {});
