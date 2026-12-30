@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { controlAt, designerVersion, keyOf, otherHalf, withPage } = createRequire(import.meta.url)("../out/designer.js");
+const { controlAt, designerVersion, keyOf, otherHalf, withFold, withPage } = createRequire(import.meta.url)("../out/designer.js");
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 const json = name => JSON.parse(read(name));
 
@@ -54,4 +54,10 @@ test("the designer is offered for a .xaml and never opens one by itself, and the
     assert.deepEqual(designer.selector, [{ filenamePattern: "*.xaml" }]);
     const shipped = read(".vscodeignore").split(/\r?\n/);
     assert.ok(shipped.includes("!dist/designer.js") && shipped.includes("!dist/designer.css"));
+});
+
+test("folding a group adds it once to those folded, and opening it takes it out without touching the others", () => {
+    assert.deepEqual(withFold(["toolbox/Common"], "properties/Font", true), ["toolbox/Common", "properties/Font"]);
+    assert.deepEqual(withFold(["toolbox/Common", "properties/Font"], "toolbox/Common", true), ["properties/Font", "toolbox/Common"]);
+    assert.deepEqual(withFold(["toolbox/Common", "properties/Font"], "toolbox/Common", false), ["properties/Font"]);
 });

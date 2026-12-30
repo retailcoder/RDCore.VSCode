@@ -30,12 +30,16 @@ import {
     controlsOn,
     keyOf,
     otherHalf,
+    withFold,
     withPage,
 } from "./designer";
 import { type FlowHost, type Form, openHandler, renameControl } from "./designerFlows";
 import { askName } from "./nameBox";
 
 const ViewType = "rdcore.formDesigner";
+
+// the key the folded groups of the designer's toolbox and properties are kept under, from one session to the next.
+const FoldedKey = "rdcore.designer.folded";
 
 // the context keys of the title bars' buttons (package.json): the files that are a form's, and whether the designer is on the active form.
 const FormFilesContext = "rdcore.formFiles";
@@ -60,7 +64,7 @@ export function registerDesigner(context: vscode.ExtensionContext, platform: Des
         forms,
         vscode.window.registerCustomEditorProvider(ViewType, {
             resolveCustomTextEditor: (document, panel) => {
-                const designer = new Designer(context.extensionUri, document, panel, platform);
+                const designer = new Designer(context.extensionUri, context.globalState, document, panel, platform);
                 designers.add(designer);
                 panel.onDidDispose(() => designers.delete(designer));
             },
@@ -219,6 +223,7 @@ class Designer {
 
     constructor(
         private readonly extensionUri: vscode.Uri,
+        private readonly state: vscode.Memento,
         private readonly document: vscode.TextDocument,
         private readonly panel: vscode.WebviewPanel,
         private readonly platform: DesignerPlatform,
@@ -304,6 +309,9 @@ class Designer {
             case "rename":
                 this.act(() => this.rename(message.id, message.control, message.newName));
                 break;
+            case "fold":
+                await this.state.update(FoldedKey, withFold(this.folded, message.group, message.folded));
+                break;
             case "askName":
                 await this.renameInBox(message.control, message.name);
                 break;
@@ -351,6 +359,10 @@ class Designer {
         return { uri: this.document.uri.toString(), moduleUri: module.toString(), text: () => this.document.getText() };
     }
 
+    private get folded(): readonly string[] {
+        return this.state.get<string[]>(FoldedKey, []);
+    }
+
     // tells the page what the platform does, and what its toolbox has.
     private announce(): void {
         const { canEdit, canCode } = this;
@@ -359,6 +371,7 @@ class Designer {
         }
 
         this.post({ type: "platform", canEdit, canCode });
+        this.post({ type: "folded", groups: this.folded });
         if (canEdit) {
             this.act(async () => {
                 const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, {});

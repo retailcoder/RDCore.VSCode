@@ -108,7 +108,7 @@ export class Editing {
     showToolbox(classes: readonly ToolboxClass[]): void {
         this.arm(undefined);
         this.tools.replaceChildren(...[...Map.groupBy(classes, tool => tool.group)].map(([group, tools]) =>
-            el("div", { role: "group", "aria-label": group }, el("div", { class: "category" }, group), ...tools.map(tool => this.tool(tool)))));
+            this.page.folds.group("toolbox", group, tools.map(tool => this.tool(tool)))));
     }
 
     private button(label: string, run: () => void): HTMLButtonElement {

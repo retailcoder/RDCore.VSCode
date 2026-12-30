@@ -176,6 +176,12 @@ export interface RenameResult {
     readonly problem: string | null;
 }
 
+/** The folded groups of the toolbox and the properties once one is folded or opened. */
+export function withFold(folded: readonly string[], group: string, isFolded: boolean): string[] {
+    const others = folded.filter(other => other !== group);
+    return isFolded ? [...others, group] : others;
+}
+
 /** The page's own words, in VS Code's language; {0} is a place for a value. */
 export type PageStrings = Readonly<Record<
     | "form"
@@ -212,6 +218,7 @@ export type FromPage =
     | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
     | { readonly type: "rename"; readonly id: number; readonly control: ControlId | null; readonly newName: string }
     | { readonly type: "askName"; readonly control: ControlId | null; readonly name: string }
+    | { readonly type: "fold"; readonly group: string; readonly folded: boolean }
     | { readonly type: "openText"; readonly at: TextPosition | null };
 
 /** What the editor tells the page. A picture carries the version of the text it shows, and an answered edit the version it left the text at. */
@@ -225,6 +232,7 @@ export type ToPage =
     | { readonly type: "edited"; readonly id: number; readonly version: number; readonly select: readonly ControlId[]; readonly problem: string | null }
     | { readonly type: "select"; readonly control: ControlId }
     // the editor's context menu asks to rename what is selected, and a rename asked in its box was done, leaving the text at a version.
+    | { readonly type: "folded"; readonly groups: readonly string[] }
     | { readonly type: "askRename" }
     | { readonly type: "renamed"; readonly version: number; readonly select: ControlId | null };
 

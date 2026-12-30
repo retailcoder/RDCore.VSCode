@@ -3,6 +3,7 @@ import "./designer.css";
 import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf } from "../designer";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
+import { Folds } from "./folds";
 import { EventList } from "./events";
 import { ancestorsOf, byKey, withMoves } from "./layout";
 import { PropertyList } from "./properties";
@@ -19,9 +20,10 @@ export class Page {
     readonly surface = el("div", { class: "surface", role: "listbox", "aria-label": strings.controls, "aria-multiselectable": "true", tabindex: 0 }, this.image);
     readonly canvas = el("div", { class: "canvas" }, this.surface);
     readonly body = el("div", { class: "body" }, this.canvas);
+    readonly folds = new Folds((group, folded) => this.post({ type: "fold", group, folded }));
     readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
     readonly properties = new PropertyList(strings, (controls, property, value) => this.edit({ kind: "set", controls, property, value }),
-        (control, newName) => this.rename(control, newName));
+        (control, newName) => this.rename(control, newName), this.folds);
     /** The controls on the form, back to front, and the form itself. */
     controls: readonly FormControl[] = [];
     form: FormItself | undefined;
@@ -444,6 +446,7 @@ page.surface.addEventListener("keydown", event => {
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
         case "platform":
+            page.folds.enable(data.canCode);
             page.editing.enable(data.canEdit, data.canCode);
             page.events.enable(data.canCode);
             page.properties.enable(data.canEdit, data.canCode);
@@ -460,6 +463,9 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             break;
         case "problem":
             page.say(data.problem);
+            break;
+        case "folded":
+            page.folds.set(data.groups);
             break;
         case "askRename":
             page.askName();

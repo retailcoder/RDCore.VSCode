@@ -2,6 +2,7 @@
 // its editor; what the value may be is the platform's to say.
 import { type ControlId, type FormProperty, type PageStrings, type PropertiesResult, keyOf } from "../designer";
 import { el, format } from "./dom";
+import type { Folds } from "./folds";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
@@ -20,7 +21,7 @@ export class PropertyList {
     // the field whose text the user is changing: the list is not made again under it.
     private typing: HTMLElement | undefined;
 
-    constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename) {
+    constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename, private readonly folds: Folds) {
         this.rows.addEventListener("focusin", event => this.describe(event.target));
         this.rows.addEventListener("click", event => this.describe(event.target));
         this.rows.addEventListener("input", event => (this.typing = event.target as HTMLElement));
@@ -65,9 +66,11 @@ export class PropertyList {
 
         const categories = Map.groupBy(properties, property => property.category);
         const focused = this.rows.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>(".property")?.dataset.name : undefined;
+        const focusedGroup = this.rows.contains(document.activeElement) && document.activeElement!.matches(".fold")
+            ? document.activeElement!.closest<HTMLElement>("[data-fold]")?.dataset.fold : undefined;
         const { scrollTop } = this.rows;
         this.rows.replaceChildren(...[...categories].map(([category, ones]) =>
-            el("div", { role: "group", "aria-label": category }, el("div", { class: "category" }, category), ...ones.map(property => this.row(controls, property)))));
+            this.folds.group("properties", category, ones.map(property => this.row(controls, property)))));
         if (problem) {
             this.rows.prepend(el("p", { role: "status" }, problem));
         }
@@ -76,6 +79,9 @@ export class PropertyList {
         this.description.textContent = again?.dataset.description ?? "";
         const field = again?.querySelector<HTMLElement>("input, select") ?? again;
         field?.focus();
+        if (focusedGroup !== undefined) {
+            [...this.rows.querySelectorAll<HTMLElement>("[data-fold]")].find(group => group.dataset.fold === focusedGroup)?.querySelector<HTMLElement>(".fold")?.focus();
+        }
         if (field instanceof HTMLInputElement) {
             field.select();
         }
