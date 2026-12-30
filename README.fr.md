@@ -122,6 +122,8 @@ La plateforme dessine le formulaire : l'image montre donc les contrôles comme R
 | RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, et change leurs propriétés. |
 | Une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
 
+Une plateforme dont le concepteur atteint le code, une version après v0.7.2-alpha, ajoute ce que décrit [le code d'un formulaire](#le-code-dun-formulaire). Avec une version antérieure, ces commandes et ces contrôles ne sont pas affichés.
+
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
@@ -138,7 +140,17 @@ Les touches sur l'image sont :
 | Suppr | Supprime la sélection |
 | Échap | Abandonne un glissement, ou va à la liste des contrôles |
 
-Décochez **Aligner sur la grille** pour désactiver la grille. Pour renommer un contrôle, renommez-le dans le code.
+Décochez **Aligner sur la grille** pour désactiver la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
+
+### Le code d'un formulaire
+
+- **Procédures d'événement :** double-cliquez sur un contrôle, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
+- **Événements :** la liste au-dessus du formulaire contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. En choisir un mène à sa procédure.
+- **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations.
+- **Groupes :** les groupes de la boîte à outils et des propriétés se replient, et restent comme vous les avez laissés.
+- **Police :** le bouton à côté d'une police ouvre un dialogue avec son nom, sa taille et ses styles.
+- **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche le rang de chaque contrôle à côté de lui.
+- **Nouveau formulaire :** **RDCore: Nouveau formulaire…** est dans la palette de commandes, le menu **New File…** et le menu contextuel d'un dossier dans l'explorateur. La commande crée le `.rdform` et le `.xaml` ensemble, si bien qu'une seule annulation retire les deux, et ouvre le concepteur.
 
 ## Déboguer
 

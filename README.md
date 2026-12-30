@@ -122,6 +122,8 @@ The platform draws the form, so the picture shows the controls as RDForms draws 
 | RDCore v0.7.2-alpha or later | Shows the picture, the list of the form's controls and the properties of the ones you select. Moves, resizes, adds and deletes controls, and changes their properties. |
 | An earlier version | It says that the platform can't show a form. |
 
+A platform whose designer reaches the code, a release after v0.7.2-alpha, adds what [the code of a form](#the-code-of-a-form) describes. With an earlier one, those commands and controls aren't shown.
+
 - **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
@@ -138,7 +140,17 @@ The keys on the picture are:
 | Delete | Deletes the selection |
 | Esc | Gives up a drag, or goes to the list of controls |
 
-Clear **Snap to grid** to turn the grid off. To rename a control, rename it in the code.
+Clear **Snap to grid** to turn the grid off. With a platform of v0.7.2-alpha, rename a control in the code.
+
+### The code of a form
+
+- **Event procedures:** double-click a control, or press Enter, to go to the procedure of its default event. The platform writes it when the module has none, and you save it as any other change.
+- **Events:** the list over the form has the events of the selected control, or of the form. The ones the module handles are in bold, and the default one is marked. Choosing one goes to its procedure.
+- **Rename:** press F2, use **Rename…** in the context menu, or change the **Name** property. The platform renames the control with its event procedures and its uses.
+- **Groups:** the groups of the toolbox and of the properties fold, and stay as you left them.
+- **Font:** the button beside a font opens a dialog with its name, size and styles.
+- **Tab order:** the **Tab order** button shows each control's turn beside it.
+- **New form:** **RDCore: New Form…** is in the Command Palette, the **New File…** menu and a folder's context menu in the Explorer. It makes the `.rdform` and the `.xaml` together, so one undo removes both, and opens the designer.
 
 ## Debugging
 
