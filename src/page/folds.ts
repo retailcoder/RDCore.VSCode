@@ -3,13 +3,8 @@ import { el, setAttributes } from "./dom";
 
 export class Folds {
     private folded = new Set<string>();
-    private enabled = false;
 
     constructor(private readonly changed: (group: string, folded: boolean) => void) {}
-
-    enable(enabled: boolean): void {
-        this.enabled = enabled;
-    }
 
     /** The groups that are folded, as the editor has kept them; those on the page follow. */
     set(groups: readonly string[]): void {
@@ -19,13 +14,9 @@ export class Folds {
         }
     }
 
-    /** A group of the toolbox or of the properties (its area), under its name; it folds where the page may fold. */
+    /** A group of the toolbox or of the properties (its area), under its name, which folds it. */
     group(area: "toolbox" | "properties", name: string, content: readonly HTMLElement[]): HTMLElement {
         const body = el("div", { class: "content" }, ...content);
-        if (!this.enabled) {
-            return el("div", { role: "group", "aria-label": name }, el("div", { class: "category" }, name), body);
-        }
-
         const button = el("button", { type: "button", class: "category fold" }, name);
         const group = el("div", { role: "group", "aria-label": name }, button, body);
         group.dataset.fold = `${area}/${name}`;
