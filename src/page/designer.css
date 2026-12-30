@@ -9,6 +9,7 @@ button, select, input { font: inherit; color: inherit; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
 .toolbar button { padding: 3px 8px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
 .toolbar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.toolbar button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder)); }
 .problem { padding: 6px 8px; color: var(--vscode-inputValidation-infoForeground, inherit); background: var(--vscode-inputValidation-infoBackground); border-bottom: 1px solid var(--vscode-inputValidation-infoBorder); }
 .errors { max-height: 20%; margin: 0; padding: 4px 8px; overflow: auto; list-style: none; }
 .link { padding: 0; color: var(--vscode-textLink-foreground); background: none; border: 0; text-align: start; cursor: pointer; }
