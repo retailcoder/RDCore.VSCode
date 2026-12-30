@@ -49,6 +49,8 @@
   "Sample": "Aperçu",
   "OK": "OK",
   "Cancel": "Annuler",
+  "Tab order": "Ordre de tabulation",
+  "tab order {0}": "tabulation {0}",
   "Rename": "Renommer",
   "New name of {0}": "Nouveau nom de {0}",
   "New name": "Nouveau nom",

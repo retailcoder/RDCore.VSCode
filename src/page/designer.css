@@ -20,6 +20,7 @@ button, select, input { font: inherit; color: inherit; }
 .surface img { display: block; }
 .box { position: absolute; }
 /* a line has no height or no width: some room around it takes the mouse. */
+.tab-index { position: absolute; z-index: 1; top: 0; inset-inline-start: 0; min-width: 14px; padding: 0 3px; font-size: 11px; line-height: 14px; text-align: center; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border: 1px solid var(--vscode-contrastBorder, transparent); pointer-events: none; }
 .box.thin::before { position: absolute; inset: -4px; content: ""; }
 .box:hover { outline: 1px dashed var(--vscode-focusBorder); }
 .box.selected { outline: 1px solid var(--vscode-focusBorder); }

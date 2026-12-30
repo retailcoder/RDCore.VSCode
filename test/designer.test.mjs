@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { controlAt, designerVersion, fontToSet, keyOf, otherHalf, withFold, withPage } = createRequire(import.meta.url)("../out/designer.js");
+const { controlAt, designerVersion, fontToSet, keyOf, otherHalf, tabNumber, withFold, withPage } = createRequire(import.meta.url)("../out/designer.js");
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 const json = name => JSON.parse(read(name));
 
@@ -73,4 +73,11 @@ test("a font keeps its weight unless bold was changed, and then weighs as bold o
     // controls that differ have no font to keep a weight from.
     assert.deepEqual(fontToSet(null, { ...styles, isBold: true }), { ...styles, isBold: true, weight: 700 });
     assert.equal(fontToSet(null, { ...styles, isBold: false }).weight, 400);
+});
+
+test("the tab order shows a number for the controls the Tab key stops on, and nothing on a platform that says none", () => {
+    assert.equal(tabNumber({ tabIndex: 0, isTabStop: true }), 0);
+    assert.equal(tabNumber({ tabIndex: 3, isTabStop: false }), undefined);
+    assert.equal(tabNumber({ tabIndex: null, isTabStop: true }), undefined);
+    assert.equal(tabNumber({}), undefined);
 });

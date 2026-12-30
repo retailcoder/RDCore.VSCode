@@ -651,5 +651,7 @@ function pageStrings(): PageStrings {
         sample: vscode.l10n.t("Sample"),
         ok: vscode.l10n.t("OK"),
         cancel: vscode.l10n.t("Cancel"),
+        tabOrder: vscode.l10n.t("Tab order"),
+        tabStop: vscode.l10n.t("tab order {0}"),
     };
 }

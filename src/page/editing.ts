@@ -36,6 +36,7 @@ export class Editing {
     private readonly toolbox: HTMLElement;
     private readonly toolbar: HTMLElement;
     private readonly deleteButton: HTMLButtonElement;
+    private readonly tabButton: HTMLButtonElement;
     private readonly handles = el("div", { class: "handles", "aria-hidden": "true" }, ...Handles.map(handle => {
         const element = el("div", { class: `handle ${handle}` });
         element.dataset.handle = handle;
@@ -50,9 +51,12 @@ export class Editing {
         const grid = el("input", { type: "checkbox", checked: true });
         grid.addEventListener("change", () => (this.snapping = grid.checked));
         this.deleteButton = this.button(strings.delete, () => this.delete());
+        this.tabButton = this.button(strings.tabOrder, () => page.showTabOrder(this.tabButton.getAttribute("aria-pressed") !== "true"));
+        this.tabButton.setAttribute("aria-pressed", String(page.tabOrder));
         this.toolbar = el("div", { class: "toolbar", role: "toolbar", "aria-label": strings.designer },
             el("label", {}, grid, strings.snap),
-            this.deleteButton);
+            this.deleteButton,
+            this.tabButton);
         this.toolbox = el("aside", { class: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
 
         surface.append(this.handles, this.rubber, this.measure);
@@ -92,6 +96,7 @@ export class Editing {
     enable(canEdit: boolean, canCode: boolean): void {
         this.canEdit = canEdit;
         this.canCode = canCode;
+        this.tabButton.hidden = !canCode;
         if (canEdit) {
             document.body.prepend(this.toolbar);
             this.page.body.prepend(this.toolbox);
@@ -103,6 +108,11 @@ export class Editing {
         const { keys, codeKeys } = this.page.strings;
         this.page.surface.setAttribute("aria-description", canEdit ? (canCode ? `${keys} ${codeKeys}` : keys) : "");
         this.drawHandles();
+    }
+
+    /** Shows the toggle of the tab order as it is. */
+    pressTabOrder(on: boolean): void {
+        this.tabButton.setAttribute("aria-pressed", String(on));
     }
 
     showToolbox(classes: readonly ToolboxClass[]): void {

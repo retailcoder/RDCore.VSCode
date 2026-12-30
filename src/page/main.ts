@@ -1,6 +1,6 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf } from "../designer";
+import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf, tabNumber } from "../designer";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
@@ -33,6 +33,8 @@ export class Page {
     readonly editing: Editing;
 
     private canCode = false;
+    /** Whether each control's turn in the order of the Tab key is shown beside it. */
+    tabOrder = false;
 
     // the last picture's controls, which an edit the platform refused goes back to: `controls` has the moves it was asked for already.
     private drawn: readonly FormControl[] = [];
@@ -81,9 +83,22 @@ export class Page {
             }
         });
 
-        const state = editor.getState() as { selection?: string[] } | undefined;
+        const state = editor.getState() as { selection?: string[]; tabOrder?: boolean } | undefined;
         this.selection = state?.selection ?? [];
+        this.tabOrder = state?.tabOrder ?? false;
         this.editing = new Editing(this);
+    }
+
+    // what VS Code gives the page back when it makes it again.
+    private keep(): void {
+        editor.setState({ selection: this.selection, tabOrder: this.tabOrder });
+    }
+
+    showTabOrder(on: boolean): void {
+        this.tabOrder = on;
+        this.keep();
+        this.editing.pressTabOrder(on);
+        this.drawBoxes();
     }
 
     post(message: FromPage): void {
@@ -112,7 +127,7 @@ export class Page {
     choose(keys: readonly string[], { reveal = true, focus = false } = {}): void {
         this.selection = [...keys];
         this.toSelect = undefined;
-        editor.setState({ selection: this.selection });
+        this.keep();
         this.post({ type: "select", controls: this.idsOf(keys), reveal });
         const last = this.selected().at(-1);
         if (last && !last.isShown) {
@@ -207,7 +222,8 @@ export class Page {
     /** Renaming by the context menu and F2, on a platform that renames. */
     enableCode(canCode: boolean): void {
         this.canCode = canCode;
-        this.markContext();
+        this.drawBoxes();
+        this.drawSelection();
     }
 
     // what the editor's context menu goes by (package.json, webview/context).
@@ -337,7 +353,10 @@ export class Page {
                 box.dataset.key = key;
                 this.boxes.set(key, box);
             }
-            setAttributes(box, { "aria-label": this.nameOf(control), title: this.nameOf(control) });
+            const turn = this.tabOrder && this.canCode ? tabNumber(control) : undefined;
+            const name = this.nameOf(control);
+            setAttributes(box, { "aria-label": turn === undefined ? name : `${name}, ${format(strings.tabStop, turn)}`, title: name });
+            box.replaceChildren(...(turn === undefined ? [] : [el("span", { class: "tab-index", "aria-hidden": "true" }, String(turn))]));
             box.classList.toggle("stand-in", control.standIn !== null);
             setBox(box, control.bounds);
             box.classList.toggle("thin", Math.min(control.bounds.width, control.bounds.height) < 8);

@@ -58,6 +58,9 @@ export interface FormControl {
     readonly standIn: string | null;
     /** Where the control's element is in the text. A platform may leave it out. */
     readonly range?: TextRange | null;
+    /** The control's turn in the order of the Tab key, as the form runs, and whether the key stops on it. A platform may leave them out. */
+    readonly tabIndex?: number | null;
+    readonly isTabStop?: boolean;
     /** Where a container's children count from, in the picture. A platform may leave it out. */
     readonly inside?: { readonly left: number; readonly top: number } | null;
 }
@@ -202,6 +205,11 @@ export function fontToSet(was: FormFont | null, chosen: Omit<FormFont, "weight">
     return { ...chosen, weight: was && was.isBold === chosen.isBold ? was.weight : chosen.isBold ? 700 : 400 };
 }
 
+/** The number shown beside a control in the tab order: nothing for one the Tab key passes by. */
+export function tabNumber(control: Pick<FormControl, "tabIndex" | "isTabStop">): number | undefined {
+    return control.isTabStop && typeof control.tabIndex === "number" ? control.tabIndex : undefined;
+}
+
 /** The page's own words, in VS Code's language; {0} is a place for a value. */
 export type PageStrings = Readonly<Record<
     | "form"
@@ -237,7 +245,9 @@ export type PageStrings = Readonly<Record<
     | "strikethrough"
     | "sample"
     | "ok"
-    | "cancel", string>>;
+    | "cancel"
+    | "tabOrder"
+    | "tabStop", string>>;
 
 /** What the page asks of the editor. */
 export type FromPage =
