@@ -97,6 +97,18 @@ export interface PropertyChoice {
     readonly label: string;
 }
 
+export interface FormFont {
+    readonly name: string;
+    /** In points. */
+    readonly size: number;
+    /** It decides over isBold, for who reads it. */
+    readonly weight: number;
+    readonly isBold: boolean;
+    readonly isItalic: boolean;
+    readonly isUnderline: boolean;
+    readonly isStrikethrough: boolean;
+}
+
 export interface FormProperty {
     readonly name: string;
     readonly category: string;
@@ -108,6 +120,8 @@ export interface FormProperty {
     readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "none";
     readonly choices: readonly PropertyChoice[];
     readonly isReadOnly: boolean;
+    /** The font of a font property, on a platform that edits it: nothing when the controls differ. */
+    readonly font?: FormFont | null;
 }
 
 export interface PropertiesResult {
@@ -134,7 +148,8 @@ export type EditAction =
         readonly left: number; readonly top: number; readonly width: number | null; readonly height: number | null;
     }
     | { readonly kind: "delete"; readonly controls: readonly ControlId[] }
-    | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null };
+    // a font is set whole, with no value; neither is back to the default.
+    | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null; readonly font?: FormFont };
 
 export interface EditResult {
     readonly edits: readonly TextEdit[];
@@ -182,6 +197,11 @@ export function withFold(folded: readonly string[], group: string, isFolded: boo
     return isFolded ? [...others, group] : others;
 }
 
+/** The font to set for what a dialog gave, over the font there was: the weight stays unless bold was changed, and then it is bold's or normal's. */
+export function fontToSet(was: FormFont | null, chosen: Omit<FormFont, "weight">): FormFont {
+    return { ...chosen, weight: was && was.isBold === chosen.isBold ? was.weight : chosen.isBold ? 700 : 400 };
+}
+
 /** The page's own words, in VS Code's language; {0} is a place for a value. */
 export type PageStrings = Readonly<Record<
     | "form"
@@ -206,7 +226,18 @@ export type PageStrings = Readonly<Record<
     | "event"
     | "chooseEvent"
     | "defaultEvent"
-    | "handled", string>>;
+    | "handled"
+    | "fontOf"
+    | "changeFont"
+    | "fontName"
+    | "fontSize"
+    | "bold"
+    | "italic"
+    | "underline"
+    | "strikethrough"
+    | "sample"
+    | "ok"
+    | "cancel", string>>;
 
 /** What the page asks of the editor. */
 export type FromPage =

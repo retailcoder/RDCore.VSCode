@@ -640,5 +640,16 @@ function pageStrings(): PageStrings {
         chooseEvent: vscode.l10n.t("Go to an event…"),
         defaultEvent: vscode.l10n.t("(default)"),
         handled: vscode.l10n.t("has code"),
+        fontOf: vscode.l10n.t("{0}: choose a font"),
+        changeFont: vscode.l10n.t("Choose {0}…"),
+        fontName: vscode.l10n.t("Name"),
+        fontSize: vscode.l10n.t("Size in points"),
+        bold: vscode.l10n.t("Bold"),
+        italic: vscode.l10n.t("Italic"),
+        underline: vscode.l10n.t("Underline"),
+        strikethrough: vscode.l10n.t("Strikethrough"),
+        sample: vscode.l10n.t("Sample"),
+        ok: vscode.l10n.t("OK"),
+        cancel: vscode.l10n.t("Cancel"),
     };
 }

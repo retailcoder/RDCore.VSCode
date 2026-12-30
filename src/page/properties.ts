@@ -1,10 +1,11 @@
 // The list of the selection's properties, by category, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
-import { type ControlId, type FormProperty, type PageStrings, type PropertiesResult, keyOf } from "../designer";
+import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, keyOf } from "../designer";
 import { el, format } from "./dom";
 import type { Folds } from "./folds";
+import { askFont } from "./fontDialog";
 
-type SetProperty = (controls: readonly ControlId[], property: string, value: string | null) => void;
+type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
 
 // the property that names a control: it is changed by the rename, so that the code follows.
@@ -77,7 +78,7 @@ export class PropertyList {
         this.rows.scrollTop = scrollTop;
         const again = focused === undefined ? undefined : [...this.rows.querySelectorAll<HTMLElement>(".property")].find(row => row.dataset.name === focused);
         this.description.textContent = again?.dataset.description ?? "";
-        const field = again?.querySelector<HTMLElement>("input, select") ?? again;
+        const field = again?.querySelector<HTMLElement>("input, select, button.more") ?? again;
         field?.focus();
         if (focusedGroup !== undefined) {
             [...this.rows.querySelectorAll<HTMLElement>("[data-fold]")].find(group => group.dataset.fold === focusedGroup)?.querySelector<HTMLElement>(".fold")?.focus();
@@ -89,7 +90,9 @@ export class PropertyList {
 
     private row(controls: readonly ControlId[], property: FormProperty): HTMLElement {
         const renames = this.canCode && controls.length <= 1 && property.name === NameProperty;
-        const canSet = renames || (this.canEdit && !property.isReadOnly && property.editor !== "none");
+        // a font is changed by its dialog, on a platform that edits one.
+        const isFont = property.editor === "font";
+        const canSet = renames || (this.canEdit && !property.isReadOnly && property.editor !== "none" && (!isFont || this.canCode));
         const row = el("div", { class: "property" }, el("span", { class: "name", title: property.name }, property.name));
         row.classList.toggle("changed", !property.isDefault);
         row.dataset.name = property.name;
@@ -98,6 +101,21 @@ export class PropertyList {
             row.append(el("span", { class: "value", title: property.display ?? property.value ?? undefined }, property.display ?? property.value ?? el("em", {}, this.strings.severalValues)));
             row.tabIndex = 0;
             row.setAttribute("aria-describedby", "property-description");
+            return row;
+        }
+
+        if (isFont) {
+            const shown = property.display ?? property.value;
+            const label = format(this.strings.changeFont, property.name);
+            const more = el("button", { type: "button", class: "more", "aria-label": label, "aria-describedby": "property-description", title: label }, "…");
+            more.addEventListener("click", async () => {
+                const font = await askFont(this.strings, property.name, property.font ?? null);
+                if (font) {
+                    this.set(controls, property.name, null, font);
+                }
+            });
+            row.append(el("span", { class: "value", title: shown ?? undefined }, shown ?? el("em", {}, this.strings.severalValues)), more);
+            this.addReset(row, controls, property);
             return row;
         }
 
@@ -112,13 +130,19 @@ export class PropertyList {
             }
         });
         row.append(field, ...field.querySelectorAll("datalist"));
-        if (!property.isDefault && !renames) {
+        if (!renames) {
+            this.addReset(row, controls, property);
+        }
+        return row;
+    }
+
+    private addReset(row: HTMLElement, controls: readonly ControlId[], property: FormProperty): void {
+        if (!property.isDefault) {
             const label = format(this.strings.reset, property.name);
             const reset = el("button", { type: "button", class: "reset", "aria-label": label, title: label }, "↺");
             reset.addEventListener("click", () => this.set(controls, property.name, null));
             row.append(reset);
         }
-        return row;
     }
 
     private field(property: FormProperty): HTMLInputElement | HTMLSelectElement {

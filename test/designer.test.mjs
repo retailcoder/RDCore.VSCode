@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { controlAt, designerVersion, keyOf, otherHalf, withFold, withPage } = createRequire(import.meta.url)("../out/designer.js");
+const { controlAt, designerVersion, fontToSet, keyOf, otherHalf, withFold, withPage } = createRequire(import.meta.url)("../out/designer.js");
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 const json = name => JSON.parse(read(name));
 
@@ -60,4 +60,17 @@ test("folding a group adds it once to those folded, and opening it takes it out 
     assert.deepEqual(withFold(["toolbox/Common"], "properties/Font", true), ["toolbox/Common", "properties/Font"]);
     assert.deepEqual(withFold(["toolbox/Common", "properties/Font"], "toolbox/Common", true), ["properties/Font", "toolbox/Common"]);
     assert.deepEqual(withFold(["toolbox/Common", "properties/Font"], "toolbox/Common", false), ["properties/Font"]);
+});
+
+test("a font keeps its weight unless bold was changed, and then weighs as bold or normal", () => {
+    const styles = { name: "Arial", size: 9, isItalic: false, isUnderline: false, isStrikethrough: false };
+    const medium = { ...styles, weight: 500, isBold: false };
+    const heavy = { ...styles, weight: 900, isBold: true };
+    assert.equal(fontToSet(medium, { ...styles, name: "Tahoma", isBold: false }).weight, 500);
+    assert.equal(fontToSet(heavy, { ...styles, isBold: true }).weight, 900);
+    assert.equal(fontToSet(medium, { ...styles, isBold: true }).weight, 700);
+    assert.equal(fontToSet(heavy, { ...styles, isBold: false }).weight, 400);
+    // controls that differ have no font to keep a weight from.
+    assert.deepEqual(fontToSet(null, { ...styles, isBold: true }), { ...styles, isBold: true, weight: 700 });
+    assert.equal(fontToSet(null, { ...styles, isBold: false }).weight, 400);
 });

@@ -22,7 +22,7 @@ export class Page {
     readonly body = el("div", { class: "body" }, this.canvas);
     readonly folds = new Folds((group, folded) => this.post({ type: "fold", group, folded }));
     readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
-    readonly properties = new PropertyList(strings, (controls, property, value) => this.edit({ kind: "set", controls, property, value }),
+    readonly properties = new PropertyList(strings, (controls, property, value, font) => this.edit({ kind: "set", controls, property, value, font }),
         (control, newName) => this.rename(control, newName), this.folds);
     /** The controls on the form, back to front, and the form itself. */
     controls: readonly FormControl[] = [];
