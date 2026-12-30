@@ -8,6 +8,7 @@ export const EditMethod = "rdcore/designer/edit";
 export const HandlerMethod = "rdcore/designer/handler";
 export const EventsMethod = "rdcore/designer/events";
 export const RenameMethod = "rdcore/designer/rename";
+export const NewFormMethod = "rdcore/designer/newForm";
 
 /** The designer's version on a platform that shows a form, and on one that edits it too. */
 export const PreviewVersion = 1;
@@ -208,6 +209,19 @@ export function fontToSet(was: FormFont | null, chosen: Omit<FormFont, "weight">
 /** The number shown beside a control in the tab order: nothing for one the Tab key passes by. */
 export function tabNumber(control: Pick<FormControl, "tabIndex" | "isTabStop">): number | undefined {
     return control.isTabStop && typeof control.tabIndex === "number" ? control.tabIndex : undefined;
+}
+
+export interface NewFile {
+    readonly uri: string;
+    readonly text: string;
+}
+
+/** A new form's name, the one proposed or given, its files, none when only proposing, and its document to open. */
+export interface NewFormResult {
+    readonly name: string;
+    readonly files: readonly NewFile[];
+    readonly open: string | null;
+    readonly problem: string | null;
 }
 
 /** The page's own words, in VS Code's language; {0} is a place for a value. */

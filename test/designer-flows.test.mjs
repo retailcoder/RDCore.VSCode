@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { openHandler, renameControl } = createRequire(import.meta.url)("../out/designerFlows.js");
+const { newForm, openHandler, renameControl } = createRequire(import.meta.url)("../out/designerFlows.js");
 
 const form = { uri: "file:///lab/Main.xaml", moduleUri: "file:///lab/Main.rdform", text: () => "<Form/>" };
 const words = { changing: "changing", codeNotChanged: "code not changed" };
@@ -120,4 +120,68 @@ test("a rename's edit of a file that isn't open, or names no version, is applied
     const host = editor([{ ...renamed, edit }]);
     assert.equal((await rename(host)).problem, null);
     assert.deepEqual(host.done.at(-1), ["apply", edit, true]);
+});
+
+const folder = "file:///lab/src/";
+const files = [{ uri: `${folder}Order.rdform`, text: "header" }, { uri: `${folder}Order.xaml`, text: "<Form/>" }];
+const proposal = { name: "Form1", files: [], open: null, problem: null };
+const made = { name: "Order", files, open: files[1].uri, problem: null };
+
+// a box that is given names one after another until one is taken, or is closed when there are none left.
+function maker(answers, { names = ["Order"], there = [], creates = true } = {}) {
+    const done = [];
+    return {
+        done,
+        words: { exists: "exists", notCreated: "not created" },
+        request: async (method, params) => (done.push(["request", method, params]), answers.shift()),
+        askName: async (proposed, accept) => {
+            done.push(["box", proposed]);
+            for (const name of names) {
+                const problem = await accept(name);
+                if (problem === null) {
+                    return;
+                }
+                done.push(["shown", problem]);
+            }
+        },
+        say: problem => done.push(["say", problem]),
+        exists: async uri => there.includes(uri),
+        create: async asked => (done.push(["create", asked]), creates),
+        openDesigner: async uri => done.push(["open", uri]),
+    };
+}
+
+test("a new form is named in a box with the platform's proposal, made with one edit of both files, then opened", async () => {
+    const host = maker([proposal, made]);
+    await newForm(host, folder);
+    assert.deepEqual(host.done, [
+        ["request", "rdcore/designer/newForm", { folder, name: null }],
+        ["box", "Form1"],
+        ["request", "rdcore/designer/newForm", { folder, name: "Order" }],
+        ["create", files],
+        ["open", files[1].uri],
+    ]);
+});
+
+test("a refused name keeps the box open with the sentence, and nothing is made until one is taken", async () => {
+    const host = maker([proposal, { ...proposal, problem: "1x is no name" }, made], { names: ["1x", "Order"] });
+    await newForm(host, folder);
+    assert.deepEqual(host.done.map(([what]) => what), ["request", "box", "request", "shown", "request", "create", "open"]);
+    assert.deepEqual(host.done[3], ["shown", "1x is no name"]);
+});
+
+test("neither file is made when one of them is there, and nothing opens when VS Code makes none", async () => {
+    for (const [options, sentence, creations] of [[{ there: [files[1].uri] }, "exists", 0], [{ creates: false }, "not created", 1]]) {
+        const host = maker([proposal, made], options);
+        await newForm(host, folder);
+        assert.deepEqual(host.done.filter(([what]) => what === "shown"), [["shown", sentence]]);
+        assert.equal(host.done.filter(([what]) => what === "create").length, creations);
+        assert.ok(!host.done.some(([what]) => what === "open"));
+    }
+});
+
+test("a folder that takes no form says why, with no box", async () => {
+    const host = maker([{ ...proposal, problem: "no project" }]);
+    await newForm(host, folder);
+    assert.deepEqual(host.done.slice(1), [["say", "no project"]]);
 });

@@ -33,7 +33,7 @@ import {
     withFold,
     withPage,
 } from "./designer";
-import { type FlowHost, type Form, openHandler, renameControl } from "./designerFlows";
+import { type FlowHost, type Form, type NewFormHost, newForm, openHandler, renameControl } from "./designerFlows";
 import { askName } from "./nameBox";
 
 const ViewType = "rdcore.formDesigner";
@@ -43,6 +43,9 @@ const FoldedKey = "rdcore.designer.folded";
 
 // the context keys of the title bars' buttons (package.json): the files that are a form's, and whether the designer is on the active form.
 const FormFilesContext = "rdcore.formFiles";
+
+// the context key of the New Form command: a platform that makes forms is there.
+const NewFormContext = "rdcore.canCreateForms";
 
 /** The language server, as the designer uses it. */
 export interface DesignerPlatform {
@@ -60,7 +63,11 @@ export interface DesignerPlatform {
 export function registerDesigner(context: vscode.ExtensionContext, platform: DesignerPlatform): void {
     const forms = new FormFiles();
     const designers = new Set<Designer>();
+    const offerNewForm = () => void vscode.commands.executeCommand("setContext", NewFormContext, canCodeOn(platform));
+    offerNewForm();
     context.subscriptions.push(
+        platform.onDidChange(offerNewForm),
+        vscode.commands.registerCommand("rdcore.newForm", (folder?: vscode.Uri) => makeForm(platform, folder)),
         forms,
         vscode.window.registerCustomEditorProvider(ViewType, {
             resolveCustomTextEditor: (document, panel) => {
@@ -79,6 +86,65 @@ export function registerDesigner(context: vscode.ExtensionContext, platform: Des
             }
         }),
     );
+}
+
+/** Whether the platform's designer reaches the code. */
+function canCodeOn(platform: DesignerPlatform): boolean {
+    const version = platform.version();
+    return typeof version === "number" && version >= CodeVersion;
+}
+
+// the folder a new form goes in: the one given (the Explorer's), else the active file's in the workspace, else the one the user picks.
+async function newFormFolder(given: vscode.Uri | undefined): Promise<vscode.Uri | undefined> {
+    if (given instanceof vscode.Uri) {
+        return given;
+    }
+    const file = activeFile();
+    if (file && vscode.workspace.getWorkspaceFolder(file)) {
+        return vscode.Uri.joinPath(file, "..");
+    }
+    const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: false, canSelectFolders: true, canSelectMany: false, defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+        title: vscode.l10n.t("New Form"), openLabel: vscode.l10n.t("Make the Form Here"),
+    });
+    return picked?.[0];
+}
+
+async function makeForm(platform: DesignerPlatform, given: vscode.Uri | undefined): Promise<void> {
+    if (!canCodeOn(platform)) {
+        return;
+    }
+    const folder = await newFormFolder(given);
+    if (!folder) {
+        return;
+    }
+
+    const prompt = vscode.l10n.t("Name of the new form, in {0}", vscode.workspace.asRelativePath(folder));
+    const host: NewFormHost = {
+        words: {
+            exists: vscode.l10n.t("A file of that name is in the folder already."),
+            notCreated: vscode.l10n.t("VS Code didn't make the form's files."),
+        },
+        request: (method, params) => platform.request(method, params),
+        askName: (proposed, accept) => askName(vscode.l10n.t("New Form"), prompt, proposed, name => accept(name).catch(problemOf)),
+        say: problem => void vscode.window.showErrorMessage(problem),
+        exists: uri => exists(platform.uriOf(uri)),
+        create: async files => {
+            const edit = new vscode.WorkspaceEdit();
+            for (const { uri, text } of files) {
+                edit.createFile(platform.uriOf(uri), { overwrite: false, ignoreIfExists: false, contents: Buffer.from(text, "utf8") });
+            }
+            return vscode.workspace.applyEdit(edit);
+        },
+        openDesigner: async uri => void (await vscode.commands.executeCommand("vscode.openWith", platform.uriOf(uri), ViewType)),
+    };
+    try {
+        // a folder's URI ends with a slash, so that a name resolved against it goes inside.
+        await newForm(host, folder.toString().replace(/\/?$/, "/"));
+    } catch (error) {
+        platform.log(`The new form couldn't be made: ${(error as Error).message}`);
+        void vscode.window.showErrorMessage(problemOf(error));
+    }
 }
 
 function activeFile(): vscode.Uri | undefined {
@@ -350,8 +416,7 @@ class Designer {
     }
 
     private get canCode(): boolean {
-        const version = this.platform.version();
-        return typeof version === "number" && version >= CodeVersion;
+        return canCodeOn(this.platform);
     }
 
     private get form(): Form {

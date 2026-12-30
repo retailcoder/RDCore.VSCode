@@ -541,6 +541,11 @@
         "command": "rdcore.designer.renameControl",
         "title": "%command.renameControl.title%",
         "category": "RDCore"
+      },
+      {
+        "command": "rdcore.newForm",
+        "title": "%command.newForm.title%",
+        "category": "RDCore"
       }
     ],
     "customEditors": [
@@ -568,6 +573,19 @@
           "group": "navigation"
         }
       ],
+      "file/newFile": [
+        {
+          "command": "rdcore.newForm",
+          "when": "rdcore.canCreateForms"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "rdcore.newForm",
+          "when": "rdcore.canCreateForms && explorerResourceIsFolder",
+          "group": "navigation@10"
+        }
+      ],
       "webview/context": [
         {
           "command": "rdcore.designer.renameControl",
@@ -575,6 +593,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "rdcore.newForm",
+          "when": "rdcore.canCreateForms"
+        },
         {
           "command": "rdcore.designer.renameControl",
           "when": "false"

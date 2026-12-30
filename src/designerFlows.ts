@@ -3,9 +3,12 @@
 import {
     type ControlId,
     type HandlerResult,
+    type NewFile,
+    type NewFormResult,
     type RenameResult,
     type TextPosition,
     HandlerMethod,
+    NewFormMethod,
     RenameMethod,
     isStale,
 } from "./designer";
@@ -94,4 +97,54 @@ export async function renameControl(
         return { select: null, problem: host.words.codeNotChanged };
     }
     return { select: result.select, problem: null };
+}
+
+/** What making a new form takes of VS Code. */
+export interface NewFormHost {
+    readonly words: {
+        /** A file of the new form is there already. */
+        readonly exists: string;
+        /** VS Code didn't make the files. */
+        readonly notCreated: string;
+    };
+    request<T>(method: string, params: unknown): Promise<T>;
+    /** A box for the name, with one proposed, which stays open while `accept` gives a sentence. */
+    askName(proposed: string, accept: (name: string) => Promise<string | null>): Promise<void>;
+    say(problem: string): void;
+    exists(uri: string): Promise<boolean>;
+    /** Makes all the files with one edit, which one Undo takes back. */
+    create(files: readonly NewFile[]): Promise<boolean>;
+    openDesigner(uri: string): Promise<void>;
+}
+
+/** Makes a new form in a folder, under a name the user gives, and opens its designer. The platform names it and writes its files' text. */
+export async function newForm(host: NewFormHost, folder: string): Promise<void> {
+    const ask = (name: string | null) => host.request<NewFormResult>(NewFormMethod, { folder, name });
+    const proposed = await ask(null);
+    if (proposed.problem !== null) {
+        host.say(proposed.problem);
+        return;
+    }
+
+    let open: string | null = null;
+    await host.askName(proposed.name, async name => {
+        const made = await ask(name);
+        if (made.problem !== null) {
+            return made.problem;
+        }
+        // neither file is made when one is there: VS Code could make the other alone.
+        for (const file of made.files) {
+            if (await host.exists(file.uri)) {
+                return host.words.exists;
+            }
+        }
+        if (!(await host.create(made.files))) {
+            return host.words.notCreated;
+        }
+        open = made.open;
+        return null;
+    });
+    if (open !== null) {
+        await host.openDesigner(open);
+    }
 }

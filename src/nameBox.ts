@@ -12,6 +12,8 @@ export function askName(title: string, prompt: string, proposed: string, accept:
     box.value = proposed;
     box.ignoreFocusOut = true;
     let closed = false;
+    // a box closed while its name is being done ends once that is done.
+    let doing: Promise<unknown> = Promise.resolve();
     return new Promise(resolve => {
         box.onDidChangeValue(() => (box.validationMessage = undefined));
         box.onDidAccept(async () => {
@@ -20,7 +22,9 @@ export function askName(title: string, prompt: string, proposed: string, accept:
             }
             box.busy = true;
             box.enabled = false;
-            const problem = await accept(box.value).catch((error: Error) => error.message);
+            const done = accept(box.value).catch((error: Error) => error.message);
+            doing = done;
+            const problem = await done;
             if (closed) {
                 return;
             }
@@ -35,7 +39,7 @@ export function askName(title: string, prompt: string, proposed: string, accept:
         box.onDidHide(() => {
             closed = true;
             box.dispose();
-            resolve();
+            void doing.then(() => resolve());
         });
         box.show();
     });
