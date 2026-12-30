@@ -6,6 +6,7 @@ export const PropertiesMethod = "rdcore/designer/properties";
 export const ToolboxMethod = "rdcore/designer/toolbox";
 export const EditMethod = "rdcore/designer/edit";
 export const HandlerMethod = "rdcore/designer/handler";
+export const EventsMethod = "rdcore/designer/events";
 
 /** The designer's version on a platform that shows a form, and on one that edits it too. */
 export const PreviewVersion = 1;
@@ -153,6 +154,19 @@ export interface HandlerResult {
     readonly problem: string | null;
 }
 
+export interface FormEvent {
+    readonly name: string;
+    readonly description: string;
+    readonly isDefault: boolean;
+    /** Whether the module has the procedure already. */
+    readonly isHandled: boolean;
+}
+
+export interface EventsResult {
+    readonly events: readonly FormEvent[];
+    readonly problem: string | null;
+}
+
 /** The page's own words, in VS Code's language; {0} is a place for a value. */
 export type PageStrings = Readonly<Record<
     | "form"
@@ -173,7 +187,11 @@ export type PageStrings = Readonly<Record<
     | "delete"
     | "reset"
     | "keys"
-    | "codeKeys", string>>;
+    | "codeKeys"
+    | "event"
+    | "chooseEvent"
+    | "defaultEvent"
+    | "handled", string>>;
 
 /** What the page asks of the editor. */
 export type FromPage =
@@ -192,6 +210,7 @@ export type ToPage =
     | { readonly type: "problem"; readonly problem: string | null }
     | { readonly type: "properties"; readonly controls: readonly ControlId[]; readonly result: PropertiesResult }
     | { readonly type: "toolbox"; readonly classes: readonly ToolboxClass[] }
+    | { readonly type: "events"; readonly control: ControlId | null; readonly result: EventsResult }
     | { readonly type: "edited"; readonly id: number; readonly version: number; readonly select: readonly ControlId[]; readonly problem: string | null }
     | { readonly type: "select"; readonly control: ControlId };
 

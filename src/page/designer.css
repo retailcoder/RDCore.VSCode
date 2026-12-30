@@ -26,6 +26,20 @@ button, select, input { font: inherit; color: inherit; }
 .box.last { outline-width: 2px; }
 
 .side { display: flex; flex-direction: column; width: 280px; min-width: 200px; border-inline-start: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
+.lists { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 0 0 6px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+.lists .field { flex: 1 1 220px; min-width: 0; max-width: 420px; }
+.picker { position: relative; flex: 1; min-width: 0; }
+.combo { min-height: 22px; padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); border: 1px solid var(--vscode-dropdown-border, var(--vscode-contrastBorder, transparent)); cursor: pointer; }
+.combo[aria-disabled="true"] { opacity: .5; cursor: default; }
+.popup { position: absolute; z-index: 6; top: 100%; inset-inline: 0; color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); border: 1px solid var(--vscode-focusBorder); }
+.popup ul { max-height: 16em; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.popup li { padding: 2px 8px; cursor: pointer; }
+.popup li.active { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
+.popup li.handled .name { font-weight: 700; }
+.popup li .mark { opacity: .8; }
+.popup li[aria-disabled="true"] { cursor: default; }
+.popup .detail { max-height: 5em; padding: 4px 8px; overflow: auto; border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .field { display: flex; align-items: center; gap: 8px; padding: 6px 8px 0; }
 .field select { flex: 1; min-width: 0; }
 .field label { min-width: 48px; }

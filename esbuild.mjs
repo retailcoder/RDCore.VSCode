@@ -24,6 +24,7 @@ const contexts = await Promise.all([
     esbuild.context({ ...common, entryPoints: ["src/designer.ts"], outfile: "out/designer.js" }),
     esbuild.context({ ...common, entryPoints: ["src/designerFlows.ts"], outfile: "out/designerFlows.js" }),
     esbuild.context({ ...common, entryPoints: ["src/page/layout.ts"], outfile: "out/layout.js" }),
+    esbuild.context({ ...common, entryPoints: ["src/page/listbox.ts"], outfile: "out/listbox.js" }),
 ]);
 
 if (watch) {

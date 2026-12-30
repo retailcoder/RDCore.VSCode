@@ -3,6 +3,7 @@ import "./designer.css";
 import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf } from "../designer";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
+import { EventList } from "./events";
 import { ancestorsOf, byKey, withMoves } from "./layout";
 import { PropertyList } from "./properties";
 
@@ -18,6 +19,7 @@ export class Page {
     readonly surface = el("div", { class: "surface", role: "listbox", "aria-label": strings.controls, "aria-multiselectable": "true", tabindex: 0 }, this.image);
     readonly canvas = el("div", { class: "canvas" }, this.surface);
     readonly body = el("div", { class: "body" }, this.canvas);
+    readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
     readonly properties = new PropertyList(strings, (controls, property, value) => this.edit({ kind: "set", controls, property, value }));
     /** The controls on the form, back to front, and the form itself. */
     controls: readonly FormControl[] = [];
@@ -52,11 +54,13 @@ export class Page {
         this.pageRow.hidden = true;
         this.errors.hidden = true;
         this.surface.hidden = true;
-        this.body.append(el("aside", { class: "side", "aria-label": strings.properties },
+        const lists = el("div", { class: "lists" },
             el("div", { class: "field" }, el("label", { for: "control-list" }, strings.control), this.controlList),
+            this.events.element);
+        this.body.append(el("aside", { class: "side", "aria-label": strings.properties },
             this.pageRow,
             this.properties.element));
-        document.body.append(this.problem, this.errors, this.body);
+        document.body.append(this.problem, this.errors, lists, this.body);
 
         this.controlList.addEventListener("change", () => this.choose(this.controlList.value ? [this.controlList.value] : []));
         this.pageList.addEventListener("change", () => {
@@ -316,6 +320,7 @@ export class Page {
         }
 
         this.editing.drawHandles();
+        this.events.of(this.selection.length > 1 ? undefined : (this.all.get(last ?? "")?.control ?? null));
 
         const control = this.withPages();
         this.pageRow.hidden = !control;
@@ -378,6 +383,7 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
         case "platform":
             page.editing.enable(data.canEdit, data.canCode);
+            page.events.enable(data.canCode);
             page.properties.enable(data.canEdit);
             break;
         case "toolbox":
@@ -391,6 +397,9 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             break;
         case "problem":
             page.say(data.problem);
+            break;
+        case "events":
+            page.events.show(data.control, data.result);
             break;
         case "properties":
             page.describe(data.controls, data.result);

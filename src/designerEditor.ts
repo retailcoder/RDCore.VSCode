@@ -7,6 +7,7 @@ import {
     type ControlId,
     type EditAction,
     type EditResult,
+    type EventsResult,
     type FormControl,
     type FromPage,
     type PageStrings,
@@ -20,6 +21,7 @@ import {
     EditMethod,
     CodeVersion,
     EditingVersion,
+    EventsMethod,
     PreviewVersion,
     PropertiesMethod,
     ShowMethod,
@@ -207,6 +209,7 @@ class Designer {
     private acting: Promise<void> = Promise.resolve();
     private readonly showing = new Latest(() => inTurn(this.document.uri.toString(), () => this.show()), error => this.failed(error));
     private readonly describing = new Latest(() => this.describe(), error => this.failed(error));
+    private readonly listing = new Latest(() => this.listEvents(), error => this.failed(error));
 
     constructor(
         private readonly extensionUri: vscode.Uri,
@@ -219,10 +222,16 @@ class Designer {
         this.subscriptions.push(
             webview.onDidReceiveMessage((message: FromPage) => void this.receive(message)),
             vscode.workspace.onDidChangeTextDocument(event => {
-                if (event.document === document && event.contentChanges.length > 0) {
+                if (event.contentChanges.length === 0) {
+                    return;
+                }
+                if (event.document === document) {
                     this.refresh();
+                } else if (event.document.uri.toString() === this.form.moduleUri) {
+                    this.listing.ask();
                 }
             }),
+            ...this.watchModule(),
             vscode.window.onDidChangeTextEditorSelection(event => this.textSelected(event)),
             platform.onDidChange(() => {
                 this.announce();
@@ -234,6 +243,15 @@ class Designer {
             this.subscriptions.forEach(subscription => subscription.dispose());
         });
         webview.html = this.html();
+    }
+
+    // the module may change on disk while it isn't open: by a check-out, or the platform's own tools.
+    private watchModule(): vscode.Disposable[] {
+        const module = vscode.Uri.parse(this.form.moduleUri);
+        const watcher = vscode.workspace.createFileSystemWatcher(
+            new vscode.RelativePattern(vscode.Uri.joinPath(module, ".."), module.path.slice(module.path.lastIndexOf("/") + 1)));
+        const changed = () => this.listing.ask();
+        return [watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed)];
     }
 
     private post(message: ToPage): void {
@@ -257,6 +275,7 @@ class Designer {
             case "select":
                 this.selection = message.controls;
                 this.describing.ask();
+                this.listing.ask();
                 if (message.reveal) {
                     this.revealInText(message.controls.at(-1));
                 }
@@ -282,6 +301,7 @@ class Designer {
         if (this.ready) {
             this.showing.ask();
             this.describing.ask();
+            this.listing.ask();
         }
     }
 
@@ -403,6 +423,17 @@ class Designer {
         const controls = this.selection;
         const result = await this.platform.request<PropertiesResult>(PropertiesMethod, { uri: this.document.uri.toString(), text: this.document.getText(), controls });
         this.post({ type: "properties", controls, result });
+    }
+
+    // the events of the control selected, or of the form; none for several controls.
+    private async listEvents(): Promise<void> {
+        if (!this.ready || !this.canCode || this.selection.length > 1 || (await this.unavailable())) {
+            return;
+        }
+
+        const control = this.selection[0] ?? null;
+        const result = await this.platform.request<EventsResult>(EventsMethod, { uri: this.document.uri.toString(), text: this.document.getText(), control });
+        this.post({ type: "events", control, result });
     }
 
     private failed(error: unknown): void {
@@ -528,5 +559,9 @@ function pageStrings(): PageStrings {
         reset: vscode.l10n.t("Reset {0} to its default"),
         keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),
         codeKeys: vscode.l10n.t("Enter or a double-click goes to the control's code."),
+        event: vscode.l10n.t("Event"),
+        chooseEvent: vscode.l10n.t("Go to an event…"),
+        defaultEvent: vscode.l10n.t("(default)"),
+        handled: vscode.l10n.t("has code"),
     };
 }
