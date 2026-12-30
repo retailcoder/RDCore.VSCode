@@ -1,0 +1,342 @@
+// Runs the designer's page as it is built (dist/designer.js) over a small stand-in of the browser's DOM: only what the page uses, with focus, typing and
+// events as a browser has them. It has no layout and no styles, so what is seen on screen isn't tested here.
+import * as fs from "node:fs";
+import vm from "node:vm";
+
+class Event {
+    constructor(type, init = {}) {
+        Object.assign(this, { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, button: 0, detail: 1, bubbles: true }, init, { type, defaultPrevented: false, stopped: false });
+    }
+    preventDefault() {
+        this.defaultPrevented = true;
+    }
+    stopPropagation() {
+        this.stopped = true;
+    }
+}
+
+class Target {
+    listeners = [];
+    parent = null;
+
+    addEventListener(type, listener, options) {
+        this.listeners.push({ type, listener, capture: options === true || options?.capture === true });
+    }
+
+    fire(type, init) {
+        const event = new Event(type, init);
+        event.target ??= this;
+        const path = [];
+        for (let target = this; target; target = event.bubbles ? target.parent : null) {
+            path.push(target);
+        }
+        for (const [targets, capture] of [[[...path].reverse(), true], [path, false]]) {
+            for (const target of targets) {
+                if (!event.stopped) {
+                    for (const one of target.listeners.filter(one => one.type === type && one.capture === capture)) {
+                        one.listener(event);
+                    }
+                }
+            }
+        }
+        return event;
+    }
+}
+
+const dataName = name => `data-${String(name).replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
+
+// a selector of the page: a list of compounds of a tag, classes, an id and attributes.
+function matches(element, selector) {
+    return selector.split(",").some(one => (one.trim().match(/^[\w-]+|\.[\w-]+|#[\w-]+|\[[^\]]+\]/g) ?? []).every(part => {
+        if (part.startsWith(".")) {
+            return element.classList.contains(part.slice(1));
+        }
+        if (part.startsWith("#")) {
+            return element.id === part.slice(1);
+        }
+        if (part.startsWith("[")) {
+            const [, name, value] = part.match(/^\[([\w-]+)(?:="(.*)")?\]$/);
+            return element.attributes.has(name) && (value === undefined || element.attributes.get(name) === value);
+        }
+        return element.tagName === part.toUpperCase();
+    }));
+}
+
+class Element extends Target {
+    attributes = new Map();
+    children = [];
+    style = {};
+    text = "";
+    hidden = false;
+    scrollTop = 0;
+    offsetWidth = 0;
+    offsetHeight = 0;
+
+    constructor(document, tag) {
+        super();
+        this.document = document;
+        this.tagName = tag.toUpperCase();
+        this.dataset = new Proxy({}, {
+            get: (_, name) => this.attributes.get(dataName(name)),
+            set: (_, name, value) => (this.setAttribute(dataName(name), value), true),
+        });
+        const classes = () => (this.attributes.get("class") ?? "").split(" ").filter(Boolean);
+        this.classList = {
+            contains: name => classes().includes(name),
+            add: (...names) => this.setAttribute("class", [...new Set([...classes(), ...names])].join(" ")),
+            remove: (...names) => this.setAttribute("class", classes().filter(one => !names.includes(one)).join(" ")),
+            toggle: (name, on = !classes().includes(name)) => (on ? this.classList.add(name) : this.classList.remove(name)),
+        };
+    }
+
+    setAttribute(name, value) {
+        this.attributes.set(name, String(value));
+    }
+    removeAttribute(name) {
+        this.attributes.delete(name);
+    }
+    getAttribute(name) {
+        return this.attributes.get(name) ?? null;
+    }
+    get id() {
+        return this.attributes.get("id") ?? "";
+    }
+    get tabIndex() {
+        return Number(this.attributes.get("tabindex") ?? -1);
+    }
+    set tabIndex(value) {
+        this.setAttribute("tabindex", value);
+    }
+    get src() {
+        return this.attributes.get("src") ?? "";
+    }
+    set src(value) {
+        this.setAttribute("src", value);
+    }
+
+    get textContent() {
+        return this.text + this.children.map(child => child.textContent).join("");
+    }
+    set textContent(value) {
+        this.replaceChildren();
+        this.text = String(value);
+    }
+
+    adopt(node) {
+        if (typeof node === "string") {
+            const text = new Element(this.document, "#text");
+            text.text = node;
+            node = text;
+        }
+        node.remove();
+        node.parent = this;
+        return node;
+    }
+    append(...nodes) {
+        for (const node of nodes) {
+            this.children.push(this.adopt(node));
+        }
+    }
+    prepend(...nodes) {
+        this.children.unshift(...nodes.map(node => this.adopt(node)));
+    }
+    after(node) {
+        const adopted = this.parent.adopt(node);
+        this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, adopted);
+    }
+    remove() {
+        if (this.parent) {
+            // the focus of what is taken off the page is the page's body.
+            if (this.contains(this.document.activeElement)) {
+                this.document.activeElement = this.document.body;
+            }
+            this.parent.children.splice(this.parent.children.indexOf(this), 1);
+            this.parent = null;
+        }
+    }
+    replaceChildren(...nodes) {
+        for (const child of [...this.children]) {
+            child.remove();
+        }
+        this.text = "";
+        this.append(...nodes);
+    }
+
+    get nextElementSibling() {
+        return this.parent?.children[this.parent.children.indexOf(this) + 1] ?? null;
+    }
+    contains(node) {
+        for (; node; node = node.parent) {
+            if (node === this) {
+                return true;
+            }
+        }
+        return false;
+    }
+    matches(selector) {
+        return matches(this, selector);
+    }
+    closest(selector) {
+        for (let node = this; node instanceof Element; node = node.parent) {
+            if (node.matches(selector)) {
+                return node;
+            }
+        }
+        return null;
+    }
+    querySelectorAll(selector) {
+        return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
+    }
+    querySelector(selector) {
+        return this.querySelectorAll(selector)[0] ?? null;
+    }
+
+    get focusable() {
+        return ["INPUT", "SELECT", "BUTTON"].includes(this.tagName) || this.attributes.has("tabindex");
+    }
+    focus() {
+        const { document } = this;
+        const old = document.activeElement;
+        if (old === this || !this.focusable || !document.body.contains(this)) {
+            return;
+        }
+        old.commit?.();
+        document.activeElement = document.body;
+        old.fire("blur", { bubbles: false });
+        old.fire("focusout");
+        document.activeElement = this;
+        this.fire("focus", { bubbles: false });
+        this.fire("focusin");
+    }
+    getBoundingClientRect() {
+        return { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
+    }
+    scrollIntoView() {}
+    setPointerCapture() {}
+}
+
+class Input extends Element {
+    current = "";
+    dirty = false;
+    selectionStart = 0;
+    selectionEnd = 0;
+
+    get value() {
+        return this.current;
+    }
+    set value(value) {
+        this.current = String(value);
+        this.dirty = false;
+        this.selectionStart = this.selectionEnd = this.current.length;
+    }
+    get checked() {
+        return this.isChecked ?? this.attributes.has("checked");
+    }
+    set checked(value) {
+        this.isChecked = value;
+    }
+    select() {
+        this.setSelectionRange(0, this.current.length);
+    }
+    setSelectionRange(start, end) {
+        this.selectionStart = start;
+        this.selectionEnd = end;
+    }
+    /** What the user types goes where the selection is. */
+    insert(text) {
+        this.current = this.current.slice(0, this.selectionStart) + text + this.current.slice(this.selectionEnd);
+        this.selectionStart = this.selectionEnd = this.selectionStart + text.length;
+        this.dirty = true;
+        this.fire("input");
+    }
+    commit() {
+        if (this.dirty) {
+            this.dirty = false;
+            this.fire("change");
+        }
+    }
+}
+
+class Select extends Element {
+    selected = 0;
+
+    get options() {
+        return this.children.filter(child => child.tagName === "OPTION");
+    }
+    get selectedIndex() {
+        return this.selected < this.options.length ? this.selected : -1;
+    }
+    set selectedIndex(index) {
+        this.selected = index;
+    }
+    get value() {
+        return this.options[this.selectedIndex]?.value ?? "";
+    }
+    set value(value) {
+        this.selected = this.options.findIndex(option => option.value === value);
+    }
+    replaceChildren(...nodes) {
+        super.replaceChildren(...nodes);
+        this.selected = 0;
+    }
+}
+
+/** A page, as VS Code loads it, with the state it kept when there is one. */
+export function loadPage({ state } = {}) {
+    const document = {
+        createElement: tag => new (tag === "input" ? Input : tag === "select" ? Select : Element)(document, tag),
+        getElementById: id => document.body.querySelector(`#${id}`),
+        querySelectorAll: selector => document.body.querySelectorAll(selector),
+    };
+    const window = Object.assign(new Target(), { devicePixelRatio: 1 });
+    document.body = document.createElement("body");
+    document.body.parent = window;
+    document.activeElement = document.body;
+
+    // the page's own words: each is its key.
+    const strings = document.createElement("script");
+    strings.setAttribute("id", "strings");
+    strings.textContent = JSON.stringify(Object.fromEntries(["form", "controls", "control", "page", "properties", "severalControls", "severalValues", "notShown", "drawing",
+        "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "delete", "reset", "keys", "codeKeys", "event", "chooseEvent", "defaultEvent", "handled",
+        "fontOf", "changeFont", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop"].map(key => [key, key])));
+    document.body.append(strings);
+
+    const posted = [];
+    let kept = state;
+    function Option(label, value = label) {
+        const option = document.createElement("option");
+        option.textContent = label;
+        option.value = value;
+        return option;
+    }
+    vm.runInNewContext(fs.readFileSync(new URL("../../dist/designer.js", import.meta.url), "utf8"), {
+        document, window, Option, HTMLInputElement: Input, setTimeout,
+        // a copy of each message, made in this realm, as a message is one.
+        acquireVsCodeApi: () => ({ postMessage: message => posted.push(JSON.parse(JSON.stringify(message))), getState: () => kept, setState: now => (kept = now) }),
+    });
+
+    const all = selector => document.body.querySelectorAll(selector);
+    const one = selector => all(selector)[0] ?? null;
+    return {
+        document, posted, one, all,
+        /** The editor tells the page something. */
+        send: data => window.fire("message", { data }),
+        click(element) {
+            element.focus();
+            element.fire("click");
+        },
+        /** What the user types at the focus. */
+        type(text) {
+            document.activeElement.insert?.(text);
+        },
+        press(key) {
+            const at = document.activeElement;
+            if (!at.fire("keydown", { key }).defaultPrevented && key === "Enter") {
+                at.commit?.();
+            }
+        },
+        box: key => one(`.box[data-key="${key}"]`),
+        row: name => one(`.property[data-name="${name}"]`),
+        field: name => one(`.property[data-name="${name}"]`)?.querySelector("input, select") ?? null,
+    };
+}

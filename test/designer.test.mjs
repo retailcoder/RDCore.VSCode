@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { controlAt, designerVersion, fontToSet, keyOf, otherHalf, tabNumber, withFold, withPage } = createRequire(import.meta.url)("../out/designer.js");
+const { controlAt, designerVersion, fontToSet, keyOf, otherHalf, renamedMessage, tabNumber, withFold, withPage } = createRequire(import.meta.url)("../out/designer.js");
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 const json = name => JSON.parse(read(name));
 
@@ -80,4 +80,16 @@ test("the tab order shows a number for the controls the Tab key stops on, and no
     assert.equal(tabNumber({ tabIndex: 3, isTabStop: false }), undefined);
     assert.equal(tabNumber({ tabIndex: null, isTabStop: true }), undefined);
     assert.equal(tabNumber({}), undefined);
+});
+
+test("what was asked of a renamed control is asked of it under its new name, each element of an array keeping its index", () => {
+    const [from, to, other] = [id("opt", 1), id("choice", 1), id("txt")];
+    const now = message => renamedMessage(message, from, to);
+    const edit = action => now({ type: "edit", id: 1, action }).action;
+    assert.deepEqual(edit({ kind: "delete", controls: [id("opt", 0), other] }).controls, [id("choice", 0), other]);
+    assert.deepEqual(edit({ kind: "set", controls: [id("opt", 2)], property: "Caption", value: "a" }).controls, [id("choice", 2)]);
+    assert.deepEqual(edit({ kind: "place", moves: [{ control: id("opt", 0), left: 1 }, { control: null, left: 2 }] }).moves, [{ control: id("choice", 0), left: 1 }, { control: null, left: 2 }]);
+    assert.deepEqual(edit({ kind: "add", className: "Label", container: id("opt", 0) }).container, id("choice", 0));
+    assert.deepEqual(now({ type: "handler", control: from, event: null }).control, to);
+    assert.deepEqual(now({ type: "rename", id: 2, control: from, newName: "x" }).control, to);
 });
