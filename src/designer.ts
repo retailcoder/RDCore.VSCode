@@ -144,6 +144,8 @@ export interface ToolboxClass {
     readonly group: string;
     readonly width: number;
     readonly height: number;
+    /** SVG path data in a box of 16 by 16; empty, or not there, from a platform that sends no icons. */
+    readonly icon?: string;
 }
 
 export interface Move extends Bounds {

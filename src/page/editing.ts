@@ -5,6 +5,8 @@ import { el, format, setAttributes } from "./dom";
 import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
 
+const Svg = "http://www.w3.org/2000/svg";
+
 // how far the mouse goes before a press is a drag.
 const DragDistance = 4;
 
@@ -129,7 +131,7 @@ export class Editing {
 
     // a tool is dragged onto the form, or chosen and then drawn on it; with the keyboard, or a double-click, its control goes on the form at once.
     private tool(tool: ToolboxClass): HTMLElement {
-        const button = el("button", { type: "button", class: "tool", "aria-pressed": "false", title: format(this.page.strings.toolHint, tool.label) }, tool.label);
+        const button = el("button", { type: "button", class: "tool", "aria-pressed": "false", title: format(this.page.strings.toolHint, tool.label) }, icon(tool.icon), el("span", {}, tool.label));
         button.dataset.className = tool.className;
         button.addEventListener("pointerdown", event => {
             if (event.button === 0) {
@@ -528,4 +530,16 @@ export function setBox(element: HTMLElement, { left, top, width, height }: Bound
     style.top = `${top}px`;
     style.width = `${width}px`;
     style.height = `${height}px`;
+}
+
+// a tool's icon, made here: the platform's text is only ever an attribute. With none, the box stays, so that the labels stay in line.
+function icon(data: string | undefined): SVGSVGElement {
+    const svg = document.createElementNS(Svg, "svg");
+    setAttributes(svg, { class: "icon", viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false" });
+    if (data) {
+        const path = document.createElementNS(Svg, "path");
+        path.setAttribute("d", data);
+        svg.append(path);
+    }
+    return svg;
 }

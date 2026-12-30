@@ -78,7 +78,9 @@ dialog.font .row input { flex: 1; min-width: 0; }
 
 .toolbox { width: 150px; overflow: auto; border-inline-end: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
 .toolbox h2 { margin: 8px; font-size: inherit; }
-.tool { display: block; width: 100%; padding: 4px 8px 4px 16px; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; background: none; border: 1px solid transparent; cursor: grab; touch-action: none; }
+.tool { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px; text-align: start; white-space: nowrap; background: none; border: 1px solid transparent; cursor: grab; touch-action: none; }
+.tool .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
+.tool span { overflow: hidden; text-overflow: ellipsis; }
 .tool:hover { background: var(--vscode-list-hoverBackground); }
 .tool[aria-pressed="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); border-color: var(--vscode-contrastActiveBorder, transparent); }
 .toolbar label { display: flex; align-items: center; gap: 4px; }
