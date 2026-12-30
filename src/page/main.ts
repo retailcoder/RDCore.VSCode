@@ -296,6 +296,7 @@ export class Page {
         this.surface.style.width = `${width}px`;
         this.surface.style.height = `${height}px`;
         this.surface.hidden = false;
+        const first = this.drawnForm === undefined;
         this.form = this.drawnForm = result.controls.find(control => control.control === null);
         this.controls = this.drawn = controlsOn(result.controls);
         this.all = byKey(this.controls);
@@ -306,7 +307,8 @@ export class Page {
         this.toSelect = undefined;
         if (toSelect?.length && toSelect.every(key => this.all.has(key)) && toSelect.join("\n") !== this.selection.join("\n")) {
             this.choose(toSelect, { focus: true });
-        } else if (kept.length !== this.selection.length) {
+        } else if (kept.length !== this.selection.length || (first && kept.length > 0)) {
+            // a selection kept from before the page was made again is asked about, as one just chosen.
             this.choose(kept, { reveal: false });
         } else {
             this.drawSelection();
