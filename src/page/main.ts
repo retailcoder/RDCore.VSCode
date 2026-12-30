@@ -1,6 +1,6 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf, tabNumber } from "../designer";
+import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf, renamedId, renamedMessage, tabNumber } from "../designer";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
@@ -46,10 +46,13 @@ export class Page {
     private newest = 0;
     private lastEdit = Date.now();
     // the edits of this page that have no answer yet: VS Code makes the page again after it hid it, and an older page's answers aren't its own.
-    private readonly asked = new Set<number>();
+    // each with how many times the selection had been chosen then: an edit selects nothing once the user has chosen since.
+    private readonly asked = new Map<number, number>();
+    private choices = 0;
     // what the last edit selects, once a picture has it.
     private toSelect: readonly string[] | undefined;
-
+    // the rename of a control on its way: what is asked of the code meanwhile waits for the new name.
+    private renaming: { readonly id: number; readonly from: ControlId; readonly later: FromPage[] } | undefined;
     // the platform's sentence about the last picture, and the refusal of a handler that may be over it.
     private pictureProblem: string | null = null;
     private refusal: string | undefined;
@@ -106,6 +109,13 @@ export class Page {
     }
 
     post(message: FromPage): void {
+        if (this.renaming && (message.type === "edit" || message.type === "handler" || message.type === "rename")) {
+            this.renaming.later.push(message);
+            return;
+        }
+        if (message.type === "rename" && message.control) {
+            this.renaming = { id: message.id, from: message.control, later: [] };
+        }
         editor.postMessage(message);
     }
 
@@ -130,6 +140,7 @@ export class Page {
     /** Selects controls, none for the form, and asks for their properties; a control on a page that isn't shown has its page shown. */
     choose(keys: readonly string[], { reveal = true, focus = false } = {}): void {
         this.selection = [...keys];
+        this.choices++;
         this.toSelect = undefined;
         this.keep();
         this.post({ type: "select", controls: this.idsOf(keys), reveal });
@@ -190,7 +201,7 @@ export class Page {
                 this.form = { ...this.form, bounds: { ...this.form.bounds, width: size.width, height: size.height } };
             }
         }
-        this.asked.add(++this.lastEdit);
+        this.asked.set(++this.lastEdit, this.choices);
         this.post({ type: "edit", id: this.lastEdit, action });
     }
 
@@ -198,7 +209,7 @@ export class Page {
     private rename(control: ControlId | null, newName: string): void {
         this.hold();
         this.toSelect = undefined;
-        this.asked.add(++this.lastEdit);
+        this.asked.set(++this.lastEdit, this.choices);
         this.post({ type: "rename", id: this.lastEdit, control, newName });
     }
 
@@ -210,17 +221,39 @@ export class Page {
         }
     }
 
-    /** A rename asked in the editor's box was done: its control is selected, now or once a picture has it. */
-    renamed(version: number, select: ControlId | null): void {
+    /** A rename asked in the editor's box was done. */
+    renamed(version: number, from: ControlId | null, to: ControlId | null): void {
         this.newest = Math.max(this.newest, version);
-        if (select) {
-            const key = keyOf(select);
-            if (this.all.has(key)) {
-                this.choose([key]);
-            } else {
-                this.toSelect = [key];
+        if (from && to) {
+            this.rekey(from, to);
+        }
+    }
+
+    // a renamed control is the same control: its box, the selection, the lists and what is typed in them stay, under the new name.
+    private rekey(from: ControlId, to: ControlId): void {
+        const rename = (control: FormControl): FormControl =>
+            ({ ...control, control: renamedId(control.control, from, to), parent: renamedId(control.parent, from, to) });
+        const keys = new Map(this.controls.map(control => [keyOf(control.control), keyOf(rename(control).control)]));
+        this.controls = this.controls.map(rename);
+        this.drawn = this.drawn.map(rename);
+        this.all = byKey(this.controls);
+        this.selection = this.selection.map(key => keys.get(key) ?? key);
+        for (const [key, box] of [...this.boxes]) {
+            const now = keys.get(key) ?? key;
+            if (now !== key) {
+                this.boxes.delete(key);
+                this.boxes.set(now, box);
+                box.dataset.key = now;
             }
         }
+        this.keep();
+        this.properties.renamed(from, to);
+        this.events.renamed(from, to);
+        this.drawBoxes();
+        this.drawList();
+        this.drawSelection();
+        // the platform is asked about the new name.
+        this.post({ type: "select", controls: this.idsOf(this.selection), reveal: false });
     }
 
     /** Renaming by the context menu and F2, on a platform that renames. */
@@ -239,6 +272,7 @@ export class Page {
     }
 
     edited(id: number, version: number, select: readonly ControlId[], problem: string | null): void {
+        const choices = this.asked.get(id);
         if (!this.asked.delete(id)) {
             return;
         }
@@ -249,7 +283,18 @@ export class Page {
             this.all = byKey(this.controls);
             this.form = this.drawnForm;
             this.place([]);
-        } else if (id === this.lastEdit) {
+        }
+        const renaming = this.renaming?.id === id ? this.renaming : undefined;
+        if (renaming) {
+            this.renaming = undefined;
+            const to = problem ? undefined : select[0];
+            if (to) {
+                this.rekey(renaming.from, to);
+            }
+            for (const message of renaming.later) {
+                this.post(to ? renamedMessage(message, renaming.from, to) : message);
+            }
+        } else if (!problem && id === this.lastEdit && choices === this.choices) {
             this.toSelect = select.map(keyOf);
         }
         // the last refusal's sentence goes, then a picture that waited says its own, and this edit's refusal comes last.
@@ -320,8 +365,9 @@ export class Page {
         this.drawList();
         const { toSelect } = this;
         this.toSelect = undefined;
-        if (toSelect?.length && toSelect.every(key => this.all.has(key)) && toSelect.join("\n") !== this.selection.join("\n")) {
-            this.choose(toSelect, { focus: true });
+        const isOther = toSelect !== undefined && (toSelect.length !== this.selection.length || toSelect.some(key => !this.selection.includes(key)));
+        if (toSelect?.length && isOther && !this.properties.isTyping && toSelect.every(key => this.all.has(key))) {
+            this.choose(toSelect, { focus: !this.properties.hasFocus });
         } else if (kept.length !== this.selection.length || (first && kept.length > 0)) {
             // a selection kept from before the page was made again is asked about, as one just chosen.
             this.choose(kept, { reveal: false });
@@ -336,6 +382,10 @@ export class Page {
     }
 
     describe(controls: readonly ControlId[], result: PropertiesResult): void {
+        // an answer about a control being renamed may not know it; the one asked under its new name follows.
+        if (this.renaming && controls.some(control => control.name === this.renaming!.from.name)) {
+            return;
+        }
         // an answer about controls that are no longer the selection comes before the one that is.
         if (controls.map(keyOf).join("\n") !== this.idsOf(this.selection).map(keyOf).join("\n")) {
             return;
@@ -509,7 +559,7 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             page.askName();
             break;
         case "renamed":
-            page.renamed(data.version, data.select);
+            page.renamed(data.version, data.from, data.select);
             break;
         case "events":
             page.events.show(data.control, data.result);

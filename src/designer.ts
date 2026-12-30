@@ -195,6 +195,32 @@ export interface RenameResult {
     readonly problem: string | null;
 }
 
+/** A control's id once `from` is renamed `to`: the elements of a control array share their name, and each keeps its index. */
+export function renamedId<T extends ControlId | null>(id: T, from: ControlId, to: ControlId): T {
+    return id !== null && id.name === from.name ? ({ name: to.name, index: id.index } as T) : id;
+}
+
+/** What the page asks, about a control renamed since it was asked. */
+export function renamedMessage(message: FromPage, from: ControlId, to: ControlId): FromPage {
+    const now = <T extends ControlId | null>(id: T) => renamedId(id, from, to);
+    if (message.type === "handler" || message.type === "rename") {
+        return { ...message, control: now(message.control) };
+    }
+    if (message.type !== "edit") {
+        return message;
+    }
+
+    const { action } = message;
+    switch (action.kind) {
+        case "place":
+            return { ...message, action: { ...action, moves: action.moves.map(move => ({ ...move, control: now(move.control) })) } };
+        case "add":
+            return { ...message, action: { ...action, container: now(action.container) } };
+        default:
+            return { ...message, action: { ...action, controls: action.controls.map(now) } };
+    }
+}
+
 /** The folded groups of the toolbox and the properties once one is folded or opened. */
 export function withFold(folded: readonly string[], group: string, isFolded: boolean): string[] {
     const others = folded.filter(other => other !== group);
@@ -291,7 +317,7 @@ export type ToPage =
     | { readonly type: "handled"; readonly problem: string | null }
     // the editor's context menu asks to rename what is selected, and a rename asked in its box was done, leaving the text at a version.
     | { readonly type: "askRename" }
-    | { readonly type: "renamed"; readonly version: number; readonly select: ControlId | null };
+    | { readonly type: "renamed"; readonly version: number; readonly from: ControlId | null; readonly select: ControlId | null };
 
 /**
  * The designer's version a language server announces in its initialize result (capabilities.experimental.designer.version): 0 when it has none, as an

@@ -1,6 +1,6 @@
 // The list of the selection's properties, by category, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
-import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, keyOf } from "../designer";
+import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, keyOf, renamedId } from "../designer";
 import { el, format } from "./dom";
 import type { Folds } from "./folds";
 import { askFont } from "./fontDialog";
@@ -18,7 +18,8 @@ export class PropertyList {
     readonly element = el("section", { class: "properties" }, this.title, this.rows, this.description);
     private canEdit = false;
     private canCode = false;
-    private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
+    // the rows' editors are of these very controls, which a rename changes in place.
+    private last: { controls: ControlId[]; result: PropertiesResult } | undefined;
     // the field whose text the user is changing: the list is not made again under it.
     private typing: HTMLElement | undefined;
 
@@ -47,17 +48,41 @@ export class PropertyList {
         return this.last && this.isOf(controls) ? (this.last.result.properties.find(property => property.name === NameProperty)?.value ?? null) : null;
     }
 
+    /** Whether the user is in the list: no answer of the platform's takes the focus from it. */
+    get hasFocus(): boolean {
+        return this.element.contains(document.activeElement);
+    }
+
+    /** Whether the user has typed in a field what isn't sent yet. */
+    get isTyping(): boolean {
+        return this.typing !== undefined;
+    }
+
+    /** A control has a new name: the list is still of it, and what is typed in it goes on. */
+    renamed(from: ControlId, to: ControlId): void {
+        if (this.last) {
+            const { controls } = this.last;
+            controls.forEach((control, index) => (controls[index] = renamedId(control, from, to)));
+            this.drawTitle(controls);
+        }
+    }
+
+    show(controls: readonly ControlId[], result: PropertiesResult): void {
+        const same = this.isOf(controls);
+        this.last = { controls: same ? this.last!.controls : [...controls], result };
+        if (!same) {
+            this.typing = undefined;
+        }
+        this.draw();
+    }
+
     private isOf(controls: readonly ControlId[]): boolean {
         return this.last?.controls.map(keyOf).join("\n") === controls.map(keyOf).join("\n");
     }
 
-    show(controls: readonly ControlId[], result: PropertiesResult): void {
-        const other = this.last?.controls.map(keyOf).join("\n") !== controls.map(keyOf).join("\n");
-        this.last = { controls, result };
-        if (other) {
-            this.typing = undefined;
-        }
-        this.draw();
+    private drawTitle(controls: readonly ControlId[]): void {
+        const only = controls.length === 1 ? keyOf(controls[0]) : undefined;
+        this.title.textContent = controls.length === 0 ? this.strings.form : only ?? format(this.strings.severalControls, controls.length);
     }
 
     private draw(): void {
@@ -66,14 +91,14 @@ export class PropertyList {
         }
 
         const { controls, result: { properties, problem } } = this.last;
-        const only = controls.length === 1 ? keyOf(controls[0]) : undefined;
-        this.title.textContent = controls.length === 0 ? this.strings.form : only ?? format(this.strings.severalControls, controls.length);
+        this.drawTitle(controls);
 
         const categories = Map.groupBy(properties, property => property.category);
         const focused = this.rows.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>(".property")?.dataset.name : undefined;
         const focusedGroup = this.rows.contains(document.activeElement) && document.activeElement!.matches(".fold")
             ? document.activeElement!.closest<HTMLElement>("[data-fold]")?.dataset.fold : undefined;
         const { scrollTop } = this.rows;
+        const old = this.rows.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement ? document.activeElement : undefined;
         this.rows.replaceChildren(...[...categories].map(([category, ones]) =>
             this.folds.group("properties", category, ones.map(property => this.row(controls, property)))));
         if (problem) {
@@ -88,7 +113,12 @@ export class PropertyList {
             [...this.rows.querySelectorAll<HTMLElement>("[data-fold]")].find(group => group.dataset.fold === focusedGroup)?.querySelector<HTMLElement>(".fold")?.focus();
         }
         if (field instanceof HTMLInputElement) {
-            field.select();
+            // where the user is in the same text stays, so that what they type next goes where they put it.
+            if (old && old.value === field.value) {
+                field.setSelectionRange(old.selectionStart, old.selectionEnd);
+            } else {
+                field.select();
+            }
         }
     }
 

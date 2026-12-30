@@ -1,6 +1,6 @@
 // The list of the events of the selected control, over the form: a list that shows the handled ones in bold, which a native select can't. It follows the
 // ARIA "select-only combobox": the focus stays on the field, and the option the keys are on is its active descendant.
-import { type ControlId, type EventsResult, type FormEvent, type PageStrings, keyOf } from "../designer";
+import { type ControlId, type EventsResult, type FormEvent, type PageStrings, keyOf, renamedId } from "../designer";
 import { el, setAttributes } from "./dom";
 import { moveIn, typedIn } from "./listbox";
 
@@ -53,6 +53,13 @@ export class EventList {
             this.close();
         }
         setAttributes(this.field, { "aria-disabled": control === undefined ? "true" : undefined });
+    }
+
+    /** The control whose events are shown has a new name; they are still its own. */
+    renamed(from: ControlId, to: ControlId): void {
+        if (this.control) {
+            this.control = renamedId(this.control, from, to);
+        }
     }
 
     show(control: ControlId | null, result: EventsResult): void {

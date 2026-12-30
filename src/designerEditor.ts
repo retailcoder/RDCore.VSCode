@@ -30,6 +30,7 @@ import {
     controlsOn,
     keyOf,
     otherHalf,
+    renamedId,
     withFold,
     withPage,
 } from "./designer";
@@ -504,7 +505,7 @@ class Designer {
             }
             const { select, problem } = await this.inTurnOfActions(() => this.renamed(control, newName));
             if (problem === null) {
-                this.post({ type: "renamed", version: this.document.version, select });
+                this.post({ type: "renamed", version: this.document.version, from: control, select });
             }
             return problem;
         });
@@ -512,7 +513,14 @@ class Designer {
 
     private async renamed(control: ControlId | null, newName: string): Promise<{ select: ControlId | null; problem: string | null }> {
         try {
-            return await renameControl(flowHost(this.platform), this.form, control, newName);
+            const result = await renameControl(flowHost(this.platform), this.form, control, newName);
+            const { select } = result;
+            if (control && select) {
+                // the pages chosen follow their control's new name; the picture asked when the text changed didn't know it.
+                this.pages = this.pages.map(chosen => ({ ...chosen, control: renamedId(chosen.control, control, select) }));
+                this.showing.ask();
+            }
+            return result;
         } catch (error) {
             this.platform.log(`The form designer's rename failed: ${(error as Error).message}`);
             return { select: null, problem: problemOf(error) };
