@@ -31,53 +31,12 @@ function open({ canCode = true, state } = {}) {
 const last = (page, type) => page.posted.filter(message => message.type === type).at(-1);
 const inList = (page, name) => page.document.activeElement === page.field(name);
 
-// types a new name on the Name line, then goes to the Caption and begins to type there, before any answer.
-function renameThenType(page, newName, caption) {
-    page.field("Name").focus();
-    page.field("Name").select();
-    page.type(newName);
-    page.field("Caption").focus();
-    page.field("Caption").select();
-    page.type(caption);
-}
-
-test("after a rename on the Name line, what is typed in the next property stays there and goes to the control under its new name", () => {
-    const page = open();
-    renameThenType(page, "cmdSave", "Sa");
-    const { id: renaming } = last(page, "rename");
-
-    // the platform is asked again as soon as the text changed: under the old name it knows nothing.
-    page.send({ type: "properties", controls: [id("cmdOK")], result: { properties: [], problem: null } });
-    page.send({ type: "edited", id: renaming, version: 2, select: [id("cmdSave")], problem: null });
-    page.send(picture(2, "cmdSave", "txtName"));
-    assert.deepEqual(last(page, "select").controls, [id("cmdSave")]);
-    assert.ok(inList(page, "Caption"), "the focus left the property being typed");
-    page.send(properties("cmdSave", "OK"));
-
-    assert.ok(inList(page, "Caption"));
-    assert.equal(page.one(".properties").querySelector("h2").textContent, "cmdSave");
-    page.type("ve all");
-    page.press("Enter");
-    assert.deepEqual(last(page, "edit").action, { kind: "set", controls: [id("cmdSave")], property: "Caption", value: "Save all" });
-});
-
-test("a value entered while a rename is on its way is set under the new name, or under the old one when the rename is refused", () => {
-    for (const [problem, name] of [[null, "cmdSave"], ["That name is taken.", "cmdOK"]]) {
-        const page = open();
-        renameThenType(page, "cmdSave", "Save all");
-        page.press("Enter");
-        assert.equal(last(page, "edit"), undefined, "an edit of a control whose name isn't known yet was asked");
-        page.send({ type: "edited", id: last(page, "rename").id, version: 2, select: problem ? [] : [id("cmdSave")], problem });
-        assert.deepEqual(last(page, "edit").action, { kind: "set", controls: [id(name)], property: "Caption", value: "Save all" });
-    }
-});
-
 test("an edit answered after the user chose another control leaves them there, with what they type", () => {
     const page = open();
     page.field("Top").focus();
     page.field("Top").select();
     page.type("40");
-    page.press("Enter");
+    page.key("Enter");
     const { id: set } = last(page, "edit");
     page.click(page.box("txtName"));
     page.send(properties("txtName"));
@@ -121,25 +80,6 @@ test("an added control gets the focus when the user is on the form", () => {
     page.send(picture(2, "cmdOK", "txtName", "cmdNew"));
 
     assert.equal(page.document.activeElement, page.box("cmdNew"));
-});
-
-test("a control renamed in the editor's box keeps its focus and stays chosen", () => {
-    const page = open();
-    const box = page.box("cmdOK");
-    page.send({ type: "renamed", version: 2, from: id("cmdOK"), select: id("cmdSave") });
-    page.send(picture(2, "cmdSave", "txtName"));
-
-    assert.equal(page.document.activeElement, box);
-    assert.equal(page.box("cmdSave"), box);
-    assert.deepEqual(last(page, "select").controls, [id("cmdSave")]);
-});
-
-test("the box of a new name is of the chosen control, while the list still shows another's properties", () => {
-    const page = open();
-    page.click(page.box("txtName"));
-    page.send({ type: "askRename" });
-
-    assert.deepEqual(last(page, "askName"), { type: "askName", control: id("txtName"), name: "txtName" });
 });
 
 test("the groups of the toolbox and the properties fold on a platform that has no code", () => {

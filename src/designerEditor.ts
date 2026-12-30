@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { ErrorCodes, LSPErrorCodes, type WorkspaceEdit } from "vscode-languageclient/node";
 import {
+    type AboutControls,
     type ControlId,
     type EditAction,
     type EditResult,
@@ -22,6 +23,7 @@ import {
     CodeVersion,
     EditingVersion,
     EventsMethod,
+    NameProperty,
     PreviewVersion,
     PropertiesMethod,
     ShowMethod,
@@ -29,12 +31,13 @@ import {
     controlAt,
     controlsOn,
     keyOf,
+    movedTo,
     otherHalf,
-    renamedId,
     withFold,
     withPage,
 } from "./designer";
 import { type FlowHost, type Form, type NewFormHost, newForm, openHandler, renameControl } from "./designerFlows";
+import { Names } from "./designerNames";
 import { askName } from "./nameBox";
 
 const ViewType = "rdcore.formDesigner";
@@ -248,18 +251,6 @@ function positionOf(position: TextPosition): vscode.Position {
     return new vscode.Position(position.line, position.character);
 }
 
-function flowHost(platform: DesignerPlatform): FlowHost {
-    return {
-        words: {
-            changing: vscode.l10n.t("The form's files were changing at the same time. Try again."),
-            codeNotChanged: vscode.l10n.t("VS Code didn't change the form's code."),
-        },
-        request: (method, params) => platform.request(method, params),
-        versionOf: uri => openDocument(platform.uriOf(uri))?.version,
-        applyEdit: (edit, refactoring) => platform.applyEdit(edit as WorkspaceEdit, refactoring),
-    };
-}
-
 function openDocument(uri: vscode.Uri): vscode.TextDocument | undefined {
     const target = uri.toString();
     return vscode.workspace.textDocuments.find(document => document.uri.toString() === target);
@@ -272,9 +263,16 @@ async function showCode(uri: vscode.Uri, at: vscode.Position): Promise<void> {
     await vscode.window.showTextDocument(uri, { viewColumn: open?.viewColumn, selection: new vscode.Range(at, at) });
 }
 
+// what the controls of each open document are called: two designers open on one form agree.
+const namesOf = new WeakMap<vscode.TextDocument, Names>();
+
 /** One designer open on a form's document. */
 class Designer {
     private readonly subscriptions: vscode.Disposable[] = [];
+    private moduleWatch: vscode.Disposable;
+    private names: Names;
+    // the versions of the document before the form was renamed: a version told to the page never goes back.
+    private earlierVersions = 0;
     private pages: SelectedPage[] = [];
     private selection: readonly ControlId[] = [];
     private controls: readonly FormControl[] = [];
@@ -291,11 +289,14 @@ class Designer {
     constructor(
         private readonly extensionUri: vscode.Uri,
         private readonly state: vscode.Memento,
-        private readonly document: vscode.TextDocument,
+        private document: vscode.TextDocument,
         private readonly panel: vscode.WebviewPanel,
         private readonly platform: DesignerPlatform,
     ) {
         const { webview } = panel;
+        this.names = namesOf.get(document) ?? new Names();
+        namesOf.set(document, this.names);
+        this.moduleWatch = this.watchModule();
         webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist")] };
         this.subscriptions.push(
             webview.onDidReceiveMessage((message: FromPage) => void this.receive(message)),
@@ -303,13 +304,13 @@ class Designer {
                 if (event.contentChanges.length === 0) {
                     return;
                 }
-                if (event.document === document) {
+                if (event.document === this.document) {
+                    this.names.changed(this.document.getText());
                     this.refresh();
                 } else if (event.document.uri.toString() === this.form.moduleUri) {
                     this.listing.ask();
                 }
             }),
-            ...this.watchModule(),
             vscode.window.onDidChangeTextEditorSelection(event => this.textSelected(event)),
             platform.onDidChange(() => {
                 this.announce();
@@ -319,17 +320,18 @@ class Designer {
         panel.onDidDispose(() => {
             this.disposed = true;
             this.subscriptions.forEach(subscription => subscription.dispose());
+            this.moduleWatch.dispose();
         });
         webview.html = this.html();
     }
 
     // the module may change on disk while it isn't open: by a check-out, or the platform's own tools.
-    private watchModule(): vscode.Disposable[] {
+    private watchModule(): vscode.Disposable {
         const module = vscode.Uri.parse(this.form.moduleUri);
         const watcher = vscode.workspace.createFileSystemWatcher(
             new vscode.RelativePattern(vscode.Uri.joinPath(module, ".."), module.path.slice(module.path.lastIndexOf("/") + 1)));
         const changed = () => this.listing.ask();
-        return [watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed)];
+        return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
     }
 
     get active(): boolean {
@@ -374,13 +376,13 @@ class Designer {
                 this.act(() => this.edit(message.id, message.action));
                 break;
             case "rename":
-                this.act(() => this.rename(message.id, message.control, message.newName));
+                this.act(() => this.renameInList(message.id, message.control, message.newName));
                 break;
             case "fold":
                 await this.state.update(FoldedKey, withFold(this.folded, message.group, message.folded));
                 break;
             case "askName":
-                await this.renameInBox(message.control, message.name);
+                await this.renameInBox(message.control);
                 break;
             case "handler":
                 this.act(() => this.openHandler(message.control, message.event));
@@ -429,6 +431,62 @@ class Designer {
         return this.state.get<string[]>(FoldedKey, []);
     }
 
+    private get version(): number {
+        return this.earlierVersions + this.document.version;
+    }
+
+    // every request about the form goes out here, about its controls as the text calls them at that moment.
+    private request<T>(method: string, params: AboutControls): Promise<T> {
+        return this.platform.request<T>(method, this.names.asked(params));
+    }
+
+    private requestOfText<T>(method: string, params: AboutControls & { readonly scale?: number }): Promise<T> {
+        return this.request<T>(method, { uri: this.document.uri.toString(), text: this.document.getText(), ...params } as AboutControls);
+    }
+
+    private get flows(): FlowHost {
+        return {
+            words: {
+                changing: vscode.l10n.t("The form's files were changing at the same time. Try again."),
+                codeNotChanged: vscode.l10n.t("VS Code didn't change the form's code."),
+            },
+            request: (method, params) => this.request(method, params as AboutControls),
+            versionOf: uri => openDocument(this.platform.uriOf(uri))?.version,
+            applyEdit: async (edit, refactoring) => {
+                let applied = false;
+                try {
+                    applied = await this.platform.applyEdit(edit as WorkspaceEdit, refactoring);
+                } finally {
+                    if (this.names.settle(applied)) {
+                        this.refresh();
+                    }
+                }
+                if (applied) {
+                    await this.follow(edit);
+                }
+                return applied;
+            },
+        };
+    }
+
+    // renaming the form renames its files: what the user asked meanwhile is of the document under its new name. VS Code may open another designer on it.
+    private async follow(edit: object): Promise<void> {
+        const uri = movedTo(edit, uri => this.platform.uriOf(uri).toString() === this.document.uri.toString());
+        if (uri === undefined) {
+            return;
+        }
+
+        const moved = await vscode.workspace.openTextDocument(this.platform.uriOf(uri));
+        this.earlierVersions += this.document.version;
+        this.document = moved;
+        namesOf.set(moved, this.names);
+        if (!this.disposed) {
+            this.moduleWatch.dispose();
+            this.moduleWatch = this.watchModule();
+            this.refresh();
+        }
+    }
+
     // tells the page what the platform does, and what its toolbox has.
     private announce(): void {
         const { canEdit, canCode } = this;
@@ -457,7 +515,7 @@ class Designer {
             problem = problemOf(error);
         }
 
-        this.post({ type: "edited", id, version: this.document.version, select, problem });
+        this.post({ type: "edited", id, version: this.version, select: select.map(control => this.names.keyFor(control)), problem });
         if (problem) {
             // the list of properties goes back to what the text says.
             this.describing.ask();
@@ -468,7 +526,7 @@ class Designer {
         // an answer to a text that changed meanwhile, by typing beside the designer, is asked again.
         for (let attempt = 0; attempt < 3; attempt++) {
             const { version } = this.document;
-            const result = await this.platform.request<EditResult>(EditMethod, { uri: this.document.uri.toString(), text: this.document.getText(), action });
+            const result = await this.requestOfText<EditResult>(EditMethod, { action });
             if (this.document.version !== version) {
                 continue;
             }
@@ -483,47 +541,49 @@ class Designer {
         return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
     }
 
-    // a rename typed on the properties' Name line: the page is answered as for an edit, which it waits for.
-    private async rename(id: number, control: ControlId | null, newName: string): Promise<void> {
-        const { select, problem } = await this.renamed(control, newName);
-        this.post({ type: "edited", id, version: this.document.version, select: select ? [select] : [], problem });
+    // a rename typed on the properties' Name line: the page is answered as for an edit.
+    private async renameInList(id: number, control: ControlId | null, newName: string): Promise<void> {
+        const problem = await this.rename(control, newName);
+        this.post({ type: "edited", id, version: this.version, select: [], problem });
         if (problem) {
             this.describing.ask();
         }
     }
 
-    // a rename by F2 or the context menu: the name is asked in a box, which stays while the platform refuses it.
-    private async renameInBox(control: ControlId | null, name: string): Promise<void> {
-        if (!this.canCode) {
+    // a rename by F2 or the context menu: the name is asked in a box, which stays while the platform refuses it. The name it begins with is the one the
+    // control has once what the user did before is done.
+    private async renameInBox(control: ControlId | null): Promise<void> {
+        const name = await this.inTurnOfActions(() => this.nameOf(control)).catch(() => "");
+        if (!this.canCode || this.disposed) {
             return;
         }
 
         const prompt = name ? vscode.l10n.t("New name of {0}", name) : vscode.l10n.t("New name");
-        await askName(vscode.l10n.t("Rename"), prompt, name, async newName => {
-            if (newName === name) {
-                return null;
-            }
-            const { select, problem } = await this.inTurnOfActions(() => this.renamed(control, newName));
-            if (problem === null) {
-                this.post({ type: "renamed", version: this.document.version, from: control, select });
-            }
-            return problem;
-        });
+        await askName(vscode.l10n.t("Rename"), prompt, name, newName => this.inTurnOfActions(() => this.rename(control, newName)));
     }
 
-    private async renamed(control: ControlId | null, newName: string): Promise<{ select: ControlId | null; problem: string | null }> {
+    // the name in the text as it is; the form's is among its properties.
+    private async nameOf(control: ControlId | null): Promise<string> {
+        if (control) {
+            return this.names.now(control).name;
+        }
+        const { properties } = await this.requestOfText<PropertiesResult>(PropertiesMethod, { controls: [] });
+        return properties.find(property => property.name === NameProperty)?.value ?? "";
+    }
+
+    private async rename(control: ControlId | null, newName: string): Promise<string | null> {
         try {
-            const result = await renameControl(flowHost(this.platform), this.form, control, newName);
-            const { select } = result;
-            if (control && select) {
-                // the pages chosen follow their control's new name; the picture asked when the text changed didn't know it.
-                this.pages = this.pages.map(chosen => ({ ...chosen, control: renamedId(chosen.control, control, select) }));
-                this.showing.ask();
+            if (newName === (await this.nameOf(control))) {
+                return null;
             }
-            return result;
+            return await renameControl(this.flows, this.form, control, newName, to => {
+                if (control && to) {
+                    this.names.expect(control, to, this.document.getText());
+                }
+            });
         } catch (error) {
             this.platform.log(`The form designer's rename failed: ${(error as Error).message}`);
-            return { select: null, problem: problemOf(error) };
+            return problemOf(error);
         }
     }
 
@@ -533,7 +593,7 @@ class Designer {
             return;
         }
 
-        const problem = await openHandler(flowHost(this.platform), this.form, control, event,
+        const problem = await openHandler(this.flows, this.form, control, event,
             (uri, at) => showCode(this.platform.uriOf(uri), positionOf(at)));
         this.post({ type: "handled", problem });
     }
@@ -558,11 +618,17 @@ class Designer {
             return;
         }
 
-        const { version } = this.document;
-        const result = await this.platform.request<ShowResult>(ShowMethod, { uri: this.document.uri.toString(), text: this.document.getText(), scale: this.scale, pages: this.pages });
-        this.controls = controlsOn(result.controls);
+        const { version } = this;
+        const { state } = this.names;
+        const result = await this.requestOfText<ShowResult>(ShowMethod, { scale: this.scale, pages: this.pages });
+        // a control has another name since: the picture of the text that has it follows.
+        if (this.names.state !== state) {
+            return;
+        }
+        const controls = this.names.shown(result.controls);
+        this.controls = controlsOn(controls);
         this.controlsVersion = version;
-        this.post({ type: "shown", version, result });
+        this.post({ type: "shown", version, result: { ...result, controls } });
     }
 
     private async describe(): Promise<void> {
@@ -571,8 +637,11 @@ class Designer {
         }
 
         const controls = this.selection;
-        const result = await this.platform.request<PropertiesResult>(PropertiesMethod, { uri: this.document.uri.toString(), text: this.document.getText(), controls });
-        this.post({ type: "properties", controls, result });
+        const { state } = this.names;
+        const result = await this.requestOfText<PropertiesResult>(PropertiesMethod, { controls });
+        if (this.names.state === state) {
+            this.post({ type: "properties", controls, result });
+        }
     }
 
     // the events of the control selected, or of the form; none for several controls.
@@ -582,7 +651,7 @@ class Designer {
         }
 
         const control = this.selection[0] ?? null;
-        const result = await this.platform.request<EventsResult>(EventsMethod, { uri: this.document.uri.toString(), text: this.document.getText(), control });
+        const result = await this.requestOfText<EventsResult>(EventsMethod, { control });
         this.post({ type: "events", control, result });
     }
 
@@ -599,7 +668,7 @@ class Designer {
     // choosing a control shows its lines in the text beside it, when it is open: the designer keeps the focus.
     private revealInText(control: ControlId | undefined): void {
         const range = this.controls.find(other => control && keyOf(other.control) === keyOf(control))?.range;
-        if (!range || this.controlsVersion !== this.document.version) {
+        if (!range || this.controlsVersion !== this.version) {
             return;
         }
 
@@ -613,7 +682,7 @@ class Designer {
     // the user's own move in the text chooses the control there; a selection made by a program (revealInText) has no such kind.
     private textSelected(event: vscode.TextEditorSelectionChangeEvent): void {
         const byUser = event.kind === vscode.TextEditorSelectionChangeKind.Mouse || event.kind === vscode.TextEditorSelectionChangeKind.Keyboard;
-        if (event.textEditor.document !== this.document || !byUser || this.controlsVersion !== this.document.version) {
+        if (event.textEditor.document !== this.document || !byUser || this.controlsVersion !== this.version) {
             return;
         }
 

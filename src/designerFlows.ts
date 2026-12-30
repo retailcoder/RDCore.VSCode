@@ -79,24 +79,23 @@ export async function openHandler(
 }
 
 /**
- * Renames a control, or the form for null, by the platform's own rename: its handlers and uses follow. Gives the control under its new name, and the
- * sentence to show when it couldn't.
+ * Renames a control, or the form for null, by the platform's own rename: its handlers and uses follow. `applying` hears the control's new name just
+ * before the text has it. Gives the sentence to show when it couldn't.
  */
 export async function renameControl(
-    host: FlowHost, form: Form, control: ControlId | null, newName: string,
-): Promise<{ select: ControlId | null; problem: string | null }> {
+    host: FlowHost, form: Form, control: ControlId | null, newName: string, applying: (to: ControlId | null) => void,
+): Promise<string | null> {
     // asked once: when a file has moved on from the version the edit was made of, nothing is applied, and it is said.
     const result = await askOfSameText(host, form, document => host.request<RenameResult>(RenameMethod, { ...document, control, newName }), 1);
     if (!result) {
-        return { select: null, problem: host.words.changing };
+        return host.words.changing;
     }
-    if (result.problem !== null) {
-        return { select: null, problem: result.problem };
+    if (result.problem !== null || !result.edit) {
+        return result.problem;
     }
-    if (result.edit && !(await host.applyEdit(result.edit, true))) {
-        return { select: null, problem: host.words.codeNotChanged };
-    }
-    return { select: result.select, problem: null };
+
+    applying(result.select);
+    return (await host.applyEdit(result.edit, true)) ? null : host.words.codeNotChanged;
 }
 
 /** What making a new form takes of VS Code. */

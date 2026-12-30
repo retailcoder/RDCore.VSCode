@@ -281,8 +281,8 @@ class Select extends Element {
     }
 }
 
-/** A page, as VS Code loads it, with the state it kept when there is one. */
-export function loadPage({ state } = {}) {
+/** A page, as VS Code loads it, with the state it kept when there is one; `onPost` hears what it asks of the editor. */
+export function loadPage({ state, onPost } = {}) {
     const document = {
         createElement: tag => new (tag === "input" ? Input : tag === "select" ? Select : Element)(document, tag),
         getElementById: id => document.body.querySelector(`#${id}`),
@@ -310,30 +310,71 @@ export function loadPage({ state } = {}) {
         return option;
     }
     vm.runInNewContext(fs.readFileSync(new URL("../../dist/designer.js", import.meta.url), "utf8"), {
-        document, window, Option, HTMLInputElement: Input, setTimeout,
+        document, window, Option, HTMLInputElement: Input, setTimeout: run => setImmediate(run),
         // a copy of each message, made in this realm, as a message is one.
-        acquireVsCodeApi: () => ({ postMessage: message => posted.push(JSON.parse(JSON.stringify(message))), getState: () => kept, setState: now => (kept = now) }),
+        acquireVsCodeApi: () => ({ postMessage(message) {
+                const copy = JSON.parse(JSON.stringify(message));
+                posted.push(copy);
+                onPost?.(copy);
+            }, getState: () => kept, setState: now => (kept = now) }),
     });
 
     const all = selector => document.body.querySelectorAll(selector);
     const one = selector => all(selector)[0] ?? null;
+    let pressed = null;
+    let at = { clientX: 0, clientY: 0 };
+    // a press gives the focus to the nearest element that takes it, once the page has heard of the press.
+    const press = (element, init = {}) => {
+        pressed = element;
+        at = { clientX: 0, clientY: 0 };
+        element.fire("pointerdown", { ...at, ...init });
+        for (let target = element; target instanceof Element; target = target.parent) {
+            if (target.focusable) {
+                target.focus();
+                break;
+            }
+        }
+    };
+    const release = (init = {}) => {
+        const element = pressed;
+        pressed = null;
+        element.fire("pointerup", { ...at, ...init });
+        element.fire("click", init);
+    };
     return {
-        document, posted, one, all,
+        document, posted, one, all, press, release,
+        get state() {
+            return kept;
+        },
+        /** The mouse, with its button down since `press`, is this far from there. */
+        moveTo(x, y) {
+            at = { clientX: x, clientY: y };
+            pressed.fire("pointermove", at);
+        },
         /** The editor tells the page something. */
         send: data => window.fire("message", { data }),
-        click(element) {
-            element.focus();
-            element.fire("click");
+        click(element, init) {
+            press(element, init);
+            release(init);
         },
         /** What the user types at the focus. */
         type(text) {
             document.activeElement.insert?.(text);
         },
-        press(key) {
+        key(key, init) {
             const at = document.activeElement;
-            if (!at.fire("keydown", { key }).defaultPrevented && key === "Enter") {
+            if (!at.fire("keydown", { key, ...init }).defaultPrevented && key === "Enter") {
                 at.commit?.();
             }
+        },
+        keyUp: () => document.activeElement.fire("keyup"),
+        /** Goes to a field of the list and types over what it has. */
+        fill(name, text) {
+            const field = one(`.property[data-name="${name}"]`).querySelector("input");
+            press(field);
+            release();
+            field.select();
+            field.insert(text);
         },
         box: key => one(`.box[data-key="${key}"]`),
         row: name => one(`.property[data-name="${name}"]`),

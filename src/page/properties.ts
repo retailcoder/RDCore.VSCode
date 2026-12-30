@@ -1,15 +1,12 @@
 // The list of the selection's properties, by category, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
-import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, keyOf, renamedId } from "../designer";
+import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, NameProperty, keyOf } from "../designer";
 import { el, format } from "./dom";
 import type { Folds } from "./folds";
 import { askFont } from "./fontDialog";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
-
-// the property that names a control: it is changed by the rename, so that the code follows.
-const NameProperty = "Name";
 
 export class PropertyList {
     private readonly title = el("h2");
@@ -18,8 +15,7 @@ export class PropertyList {
     readonly element = el("section", { class: "properties" }, this.title, this.rows, this.description);
     private canEdit = false;
     private canCode = false;
-    // the rows' editors are of these very controls, which a rename changes in place.
-    private last: { controls: ControlId[]; result: PropertiesResult } | undefined;
+    private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
     // the field whose text the user is changing: the list is not made again under it.
     private typing: HTMLElement | undefined;
 
@@ -43,11 +39,6 @@ export class PropertyList {
         this.draw();
     }
 
-    /** The name the list shows for these controls, or nothing when it is of others or has none. */
-    nameOf(controls: readonly ControlId[]): string | null {
-        return this.last && this.isOf(controls) ? (this.last.result.properties.find(property => property.name === NameProperty)?.value ?? null) : null;
-    }
-
     /** Whether the user is in the list: no answer of the platform's takes the focus from it. */
     get hasFocus(): boolean {
         return this.element.contains(document.activeElement);
@@ -58,31 +49,15 @@ export class PropertyList {
         return this.typing !== undefined;
     }
 
-    /** A control has a new name: the list is still of it, and what is typed in it goes on. */
-    renamed(from: ControlId, to: ControlId): void {
-        if (this.last) {
-            const { controls } = this.last;
-            controls.forEach((control, index) => (controls[index] = renamedId(control, from, to)));
-            this.drawTitle(controls);
-        }
-    }
-
     show(controls: readonly ControlId[], result: PropertiesResult): void {
-        const same = this.isOf(controls);
-        this.last = { controls: same ? this.last!.controls : [...controls], result };
-        if (!same) {
+        if (this.last?.controls.map(keyOf).join("\n") !== controls.map(keyOf).join("\n")) {
             this.typing = undefined;
         }
+        this.last = { controls, result };
+        const [first] = controls;
+        this.title.textContent = !first ? this.strings.form : controls.length > 1 ? format(this.strings.severalControls, controls.length)
+            : keyOf({ ...first, name: result.properties.find(property => property.name === NameProperty)?.value ?? first.name });
         this.draw();
-    }
-
-    private isOf(controls: readonly ControlId[]): boolean {
-        return this.last?.controls.map(keyOf).join("\n") === controls.map(keyOf).join("\n");
-    }
-
-    private drawTitle(controls: readonly ControlId[]): void {
-        const only = controls.length === 1 ? keyOf(controls[0]) : undefined;
-        this.title.textContent = controls.length === 0 ? this.strings.form : only ?? format(this.strings.severalControls, controls.length);
     }
 
     private draw(): void {
@@ -91,7 +66,6 @@ export class PropertyList {
         }
 
         const { controls, result: { properties, problem } } = this.last;
-        this.drawTitle(controls);
 
         const categories = Map.groupBy(properties, property => property.category);
         const focused = this.rows.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>(".property")?.dataset.name : undefined;
@@ -159,7 +133,7 @@ export class PropertyList {
         field.addEventListener("change", () => {
             if (!renames) {
                 this.set(controls, property.name, field.value);
-            } else if (field.value !== property.value) {
+            } else {
                 this.rename(controls[0] ?? null, field.value);
             }
         });

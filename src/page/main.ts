@@ -1,6 +1,6 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf, renamedId, renamedMessage, tabNumber } from "../designer";
+import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
@@ -28,7 +28,7 @@ export class Page {
     controls: readonly FormControl[] = [];
     form: FormItself | undefined;
     all: ReadonlyMap<string, FormControl> = new Map();
-    /** The keys of the selected controls, the last chosen at the end; none is the form itself. */
+    /** The keys of the selected controls, the last chosen at the end; none is the form itself. A page made again has their names until its first picture. */
     selection: string[] = [];
     readonly editing: Editing;
 
@@ -51,8 +51,6 @@ export class Page {
     private choices = 0;
     // what the last edit selects, once a picture has it.
     private toSelect: readonly string[] | undefined;
-    // the rename of a control on its way: what is asked of the code meanwhile waits for the new name.
-    private renaming: { readonly id: number; readonly from: ControlId; readonly later: FromPage[] } | undefined;
     // the platform's sentence about the last picture, and the refusal of a handler that may be over it.
     private pictureProblem: string | null = null;
     private refusal: string | undefined;
@@ -98,7 +96,8 @@ export class Page {
 
     // what VS Code gives the page back when it makes it again.
     private keep(): void {
-        editor.setState({ selection: this.selection, tabOrder: this.tabOrder });
+        const selection = this.selection.map(key => (this.all.has(key) ? titleOf(this.all.get(key)!) : key));
+        editor.setState({ selection, tabOrder: this.tabOrder });
     }
 
     showTabOrder(on: boolean): void {
@@ -109,13 +108,6 @@ export class Page {
     }
 
     post(message: FromPage): void {
-        if (this.renaming && (message.type === "edit" || message.type === "handler" || message.type === "rename")) {
-            this.renaming.later.push(message);
-            return;
-        }
-        if (message.type === "rename" && message.control) {
-            this.renaming = { id: message.id, from: message.control, later: [] };
-        }
         editor.postMessage(message);
     }
 
@@ -216,44 +208,8 @@ export class Page {
     /** Asks the editor's box for the new name of the selected control, or of the form. */
     askName(): void {
         if (this.canCode && this.selection.length <= 1) {
-            const control = this.selected().at(-1)?.control ?? null;
-            this.post({ type: "askName", control, name: this.properties.nameOf(this.idsOf(this.selection)) ?? control?.name ?? "" });
+            this.post({ type: "askName", control: this.selected().at(-1)?.control ?? null });
         }
-    }
-
-    /** A rename asked in the editor's box was done. */
-    renamed(version: number, from: ControlId | null, to: ControlId | null): void {
-        this.newest = Math.max(this.newest, version);
-        if (from && to) {
-            this.rekey(from, to);
-        }
-    }
-
-    // a renamed control is the same control: its box, the selection, the lists and what is typed in them stay, under the new name.
-    private rekey(from: ControlId, to: ControlId): void {
-        const rename = (control: FormControl): FormControl =>
-            ({ ...control, control: renamedId(control.control, from, to), parent: renamedId(control.parent, from, to) });
-        const keys = new Map(this.controls.map(control => [keyOf(control.control), keyOf(rename(control).control)]));
-        this.controls = this.controls.map(rename);
-        this.drawn = this.drawn.map(rename);
-        this.all = byKey(this.controls);
-        this.selection = this.selection.map(key => keys.get(key) ?? key);
-        for (const [key, box] of [...this.boxes]) {
-            const now = keys.get(key) ?? key;
-            if (now !== key) {
-                this.boxes.delete(key);
-                this.boxes.set(now, box);
-                box.dataset.key = now;
-            }
-        }
-        this.keep();
-        this.properties.renamed(from, to);
-        this.events.renamed(from, to);
-        this.drawBoxes();
-        this.drawList();
-        this.drawSelection();
-        // the platform is asked about the new name.
-        this.post({ type: "select", controls: this.idsOf(this.selection), reveal: false });
     }
 
     /** Renaming by the context menu and F2, on a platform that renames. */
@@ -284,17 +240,7 @@ export class Page {
             this.form = this.drawnForm;
             this.place([]);
         }
-        const renaming = this.renaming?.id === id ? this.renaming : undefined;
-        if (renaming) {
-            this.renaming = undefined;
-            const to = problem ? undefined : select[0];
-            if (to) {
-                this.rekey(renaming.from, to);
-            }
-            for (const message of renaming.later) {
-                this.post(to ? renamedMessage(message, renaming.from, to) : message);
-            }
-        } else if (!problem && id === this.lastEdit && choices === this.choices) {
+        if (!problem && id === this.lastEdit && choices === this.choices) {
             this.toSelect = select.map(keyOf);
         }
         // the last refusal's sentence goes, then a picture that waited says its own, and this edit's refusal comes last.
@@ -360,7 +306,9 @@ export class Page {
         this.form = this.drawnForm = result.controls.find(control => control.control === null);
         this.controls = this.drawn = controlsOn(result.controls);
         this.all = byKey(this.controls);
-        const kept = this.selection.filter(key => this.all.has(key));
+        const kept = first
+            ? this.selection.map(name => this.controls.find(control => titleOf(control) === name)).filter(control => control !== undefined).map(control => keyOf(control.control))
+            : this.selection.filter(key => this.all.has(key));
         this.drawBoxes();
         this.drawList();
         const { toSelect } = this;
@@ -372,6 +320,7 @@ export class Page {
             // a selection kept from before the page was made again is asked about, as one just chosen.
             this.choose(kept, { reveal: false });
         } else {
+            this.keep();
             this.drawSelection();
         }
     }
@@ -382,10 +331,6 @@ export class Page {
     }
 
     describe(controls: readonly ControlId[], result: PropertiesResult): void {
-        // an answer about a control being renamed may not know it; the one asked under its new name follows.
-        if (this.renaming && controls.some(control => control.name === this.renaming!.from.name)) {
-            return;
-        }
         // an answer about controls that are no longer the selection comes before the one that is.
         if (controls.map(keyOf).join("\n") !== this.idsOf(this.selection).map(keyOf).join("\n")) {
             return;
@@ -394,7 +339,7 @@ export class Page {
     }
 
     private nameOf(control: FormControl): string {
-        const name = `${keyOf(control.control)}, ${control.className}`;
+        const name = `${titleOf(control)}, ${control.className}`;
         return control.standIn ? `${name}. ${control.standIn}` : name;
     }
 
@@ -439,7 +384,7 @@ export class Page {
         this.controlList.replaceChildren(new Option(strings.form, ""), ...this.controls.map(control => {
             const key = keyOf(control.control);
             const depth = ancestorsOf(control, this.all).length;
-            const name = `${"\u00a0\u00a0".repeat(depth)}${key} (${control.className})`;
+            const name = `${"\u00a0\u00a0".repeat(depth)}${titleOf(control)} (${control.className})`;
             return new Option(control.isShown ? name : format(strings.notShown, name), key);
         }));
     }
@@ -557,9 +502,6 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             break;
         case "askRename":
             page.askName();
-            break;
-        case "renamed":
-            page.renamed(data.version, data.from, data.select);
             break;
         case "events":
             page.events.show(data.control, data.result);

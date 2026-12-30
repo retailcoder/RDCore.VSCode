@@ -10,6 +10,9 @@ export const EventsMethod = "rdcore/designer/events";
 export const RenameMethod = "rdcore/designer/rename";
 export const NewFormMethod = "rdcore/designer/newForm";
 
+/** The property that names a control: it is changed by the rename, so that the code follows. */
+export const NameProperty = "Name";
+
 /** The designer's version on a platform that shows a form, and on one that edits it too. */
 export const PreviewVersion = 1;
 export const EditingVersion = 2;
@@ -46,6 +49,8 @@ export interface TextEdit {
 
 export interface FormControl {
     readonly control: ControlId;
+    /** The control's name as the text has it, which the editor adds for the page: `control` is the page's key for it (designerNames.ts). */
+    readonly title?: string;
     readonly className: string;
     readonly parent: ControlId | null;
     readonly page: number | null;
@@ -195,29 +200,34 @@ export interface RenameResult {
     readonly problem: string | null;
 }
 
-/** A control's id once `from` is renamed `to`: the elements of a control array share their name, and each keeps its index. */
-export function renamedId<T extends ControlId | null>(id: T, from: ControlId, to: ControlId): T {
-    return id !== null && id.name === from.name ? ({ name: to.name, index: id.index } as T) : id;
+/** The fields of a request that name controls, whichever the request is. */
+export interface AboutControls {
+    readonly control?: ControlId | null;
+    readonly controls?: readonly ControlId[];
+    readonly pages?: readonly SelectedPage[];
+    readonly action?: EditAction;
 }
 
-/** What the page asks, about a control renamed since it was asked. */
-export function renamedMessage(message: FromPage, from: ControlId, to: ControlId): FromPage {
-    const now = <T extends ControlId | null>(id: T) => renamedId(id, from, to);
-    if (message.type === "handler" || message.type === "rename") {
-        return { ...message, control: now(message.control) };
-    }
-    if (message.type !== "edit") {
-        return message;
-    }
+/** A request about the same controls under other ids. */
+export function withControls<T extends AboutControls>(params: T, to: (control: ControlId) => ControlId): T {
+    const { control, controls, pages, action } = params;
+    return {
+        ...params,
+        ...(control && { control: to(control) }),
+        ...(controls && { controls: controls.map(to) }),
+        ...(pages && { pages: pages.map(chosen => ({ ...chosen, control: to(chosen.control) })) }),
+        ...(action && { action: actionWith(action, to) }),
+    };
+}
 
-    const { action } = message;
+function actionWith(action: EditAction, to: (control: ControlId) => ControlId): EditAction {
     switch (action.kind) {
         case "place":
-            return { ...message, action: { ...action, moves: action.moves.map(move => ({ ...move, control: now(move.control) })) } };
+            return { ...action, moves: action.moves.map(move => ({ ...move, control: move.control && to(move.control) })) };
         case "add":
-            return { ...message, action: { ...action, container: now(action.container) } };
+            return { ...action, container: action.container && to(action.container) };
         default:
-            return { ...message, action: { ...action, controls: action.controls.map(now) } };
+            return { ...action, controls: action.controls.map(to) };
     }
 }
 
@@ -289,7 +299,7 @@ export type PageStrings = Readonly<Record<
     | "tabOrder"
     | "tabStop", string>>;
 
-/** What the page asks of the editor. */
+/** What the page asks of the editor. In both directions a control is the page's key for it, which a rename doesn't change (designerNames.ts). */
 export type FromPage =
     | { readonly type: "ready"; readonly scale: number }
     | { readonly type: "scale"; readonly scale: number }
@@ -298,7 +308,7 @@ export type FromPage =
     | { readonly type: "edit"; readonly id: number; readonly action: EditAction }
     | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
     | { readonly type: "rename"; readonly id: number; readonly control: ControlId | null; readonly newName: string }
-    | { readonly type: "askName"; readonly control: ControlId | null; readonly name: string }
+    | { readonly type: "askName"; readonly control: ControlId | null }
     | { readonly type: "fold"; readonly group: string; readonly folded: boolean }
     | { readonly type: "openText"; readonly at: TextPosition | null };
 
@@ -315,9 +325,8 @@ export type ToPage =
     | { readonly type: "folded"; readonly groups: readonly string[] }
     // what came of going to a handler: the platform's refusal, or nothing when it worked.
     | { readonly type: "handled"; readonly problem: string | null }
-    // the editor's context menu asks to rename what is selected, and a rename asked in its box was done, leaving the text at a version.
-    | { readonly type: "askRename" }
-    | { readonly type: "renamed"; readonly version: number; readonly from: ControlId | null; readonly select: ControlId | null };
+    // the editor's context menu asks to rename what is selected.
+    | { readonly type: "askRename" };
 
 /**
  * The designer's version a language server announces in its initialize result (capabilities.experimental.designer.version): 0 when it has none, as an
@@ -341,6 +350,17 @@ export function isStale(edit: object, versionOf: (uri: string) => number | undef
 /** A control as one string, to compare it and to keep it in a map. */
 export function keyOf(control: ControlId | null): string {
     return control === null ? "" : control.index === null || control.index === undefined ? control.name : `${control.name}(${control.index})`;
+}
+
+/** The control as the user knows it. */
+export function titleOf(control: FormControl): string {
+    return control.title ?? keyOf(control.control);
+}
+
+/** The URI an LSP WorkspaceEdit renames a file to, or nothing when it doesn't rename that file. */
+export function movedTo(edit: object, isFile: (uri: string) => boolean): string | undefined {
+    const { documentChanges } = edit as { documentChanges?: readonly { kind?: string; oldUri?: string; newUri?: string }[] };
+    return documentChanges?.find(({ kind, oldUri }) => kind === "rename" && isFile(oldUri!))?.newUri;
 }
 
 /** The path of a form's document from its module's (.rdform to .xaml), or of its module from its document's; nothing for another file. */
