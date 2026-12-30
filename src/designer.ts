@@ -178,6 +178,8 @@ export interface HandlerResult {
     readonly position: TextPosition | null;
     // an LSP WorkspaceEdit, which the language client applies.
     readonly edit: object | null;
+    /** The version of the module the position and the edit are of: null when it isn't open, and left out by a platform that doesn't say. */
+    readonly version?: number | null;
     readonly problem: string | null;
 }
 

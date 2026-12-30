@@ -122,7 +122,7 @@ La plateforme dessine le formulaire : l'image montre donc les contrôles comme R
 | RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, et change leurs propriétés. |
 | Une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
 
-Une plateforme dont le concepteur atteint le code, une version après v0.7.2-alpha, ajoute ce que décrit [le code d'un formulaire](#le-code-dun-formulaire). Avec une version antérieure, ces commandes et ces contrôles ne sont pas affichés.
+RDCore v0.8.0-alpha ou une version ultérieure ajoute ce que décrit [le code d'un formulaire](#le-code-dun-formulaire). Avec une version antérieure, ces commandes et ces contrôles ne sont pas affichés.
 
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.

@@ -40,16 +40,21 @@ export interface Form {
 
 /**
  * Asks the platform about the form's text, and asks again when the document, the module or a file its edit changes was changed meanwhile: an edit is only
- * good for the text it was made from. Nothing when the files kept changing.
+ * good for the text it was made from. So does an answer that says which version of the module it is of, when the module has another. Nothing when the files
+ * kept changing.
  */
-export async function askOfSameText<T extends { readonly edit?: object | null }>(
-    host: FlowHost, form: Form, ask: (document: { uri: string; text: string }) => Promise<T>, attempts = 3,
+export async function askOfSameText<T extends { readonly edit?: object | null; readonly version?: number | null }>(
+    host: FlowHost, form: Form, ask: (document: { uri: string; text: string }) => Promise<T>, attempts = 2,
 ): Promise<T | undefined> {
     const versions = () => [host.versionOf(form.uri), host.versionOf(form.moduleUri)].join();
+    const isOfAnotherText = ({ edit, version }: T) => {
+        const now = host.versionOf(form.moduleUri);
+        return (edit && isStale(edit, uri => host.versionOf(uri))) || (typeof version === "number" && now !== undefined && version !== now);
+    };
     for (let attempt = 0; attempt < attempts; attempt++) {
         const before = versions();
         const result = await ask({ uri: form.uri, text: form.text() });
-        if (versions() === before && !(result.edit && isStale(result.edit, uri => host.versionOf(uri)))) {
+        if (versions() === before && !isOfAnotherText(result)) {
             return result;
         }
     }

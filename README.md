@@ -122,7 +122,7 @@ The platform draws the form, so the picture shows the controls as RDForms draws 
 | RDCore v0.7.2-alpha or later | Shows the picture, the list of the form's controls and the properties of the ones you select. Moves, resizes, adds and deletes controls, and changes their properties. |
 | An earlier version | It says that the platform can't show a form. |
 
-A platform whose designer reaches the code, a release after v0.7.2-alpha, adds what [the code of a form](#the-code-of-a-form) describes. With an earlier one, those commands and controls aren't shown.
+RDCore v0.8.0-alpha or later adds what [the code of a form](#the-code-of-a-form) describes. With an earlier one, those commands and controls aren't shown.
 
 - **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.

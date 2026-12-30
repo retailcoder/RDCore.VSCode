@@ -77,9 +77,32 @@ test("an edit made from another version of an open file is asked again, and one 
 
 test("files that keep changing end with a sentence, and nothing is applied", async () => {
     const changing = versions => (versions[form.uri]++, { ...found, edit: {} });
-    const host = editor([changing, changing, changing, changing]);
+    const host = editor([changing, changing, changing]);
     assert.equal(await run(host), words.changing);
-    assert.deepEqual(host.done.map(([what]) => what), ["request", "request", "request"]);
+    assert.deepEqual(host.done.map(([what]) => what), ["request", "request"]);
+});
+
+const ofVersion = version => ({ ...found, edit: { changes: {} }, version });
+const openModule = { versions: { [form.uri]: 1, [form.moduleUri]: 7 } };
+
+test("a handler of another version of the module is asked for once more, then applied", async () => {
+    const host = editor([ofVersion(6), ofVersion(7)], openModule);
+    assert.equal(await run(host), null);
+    assert.deepEqual(host.done.map(([what]) => what), ["request", "request", "apply", "show"]);
+});
+
+test("a handler still of another version the second time is said, and nothing is applied or shown", async () => {
+    const host = editor([ofVersion(6), ofVersion(6), ofVersion(7)], openModule);
+    assert.equal(await run(host), words.changing);
+    assert.deepEqual(host.done.map(([what]) => what), ["request", "request"]);
+});
+
+test("a handler that says no version, or is of a module that isn't open here, is applied at once", async () => {
+    for (const [version, open] of [[null, openModule], [undefined, openModule], [6, {}]]) {
+        const host = editor([ofVersion(version)], open);
+        assert.equal(await run(host), null, String(version));
+        assert.deepEqual(host.done.map(([what]) => what), ["request", "apply", "show"], String(version));
+    }
 });
 
 const rename = (host, applying = () => {}) => renameControl(host, form, control, "cmdSave", applying);
