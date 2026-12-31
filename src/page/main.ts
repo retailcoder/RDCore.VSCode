@@ -47,8 +47,10 @@ export class Page {
     controls: readonly FormControl[] = [];
     form: FormItself | undefined;
     all: ReadonlyMap<string, FormControl> = new Map();
-    /** The keys of the selected controls, the last chosen at the end; none is the form itself. A page made again has their names until its first picture. */
+    /** The keys of the selected controls, the last chosen at the end; none is the form itself. */
     selection: string[] = [];
+    // a page has the names it kept itself, for a window loaded again, until its first picture; what the editor gives it are keys.
+    private selectionByName = true;
     readonly editing: Editing;
 
     private canCode = false;
@@ -186,13 +188,18 @@ export class Page {
         this.post({ type: "panels", panels: { [panel]: this.panels[panel] } });
     }
 
-    /** Goes on from where the user was in the page before this one. */
-    resume(property: string | null): void {
+    /** Goes on from where the user was in the page before this one; the editor gives the selection when it has it. */
+    resume(property: string | null, controls?: readonly ControlId[]): void {
+        if (controls) {
+            this.selection = controls.map(keyOf);
+            this.selectionByName = false;
+        }
         this.resumeAt = property;
         this.takeUp();
     }
 
-    private takeUp(): void {
+    /** Takes the focus back, on a property or on the drawing, once what it goes to is there and VS Code has given the page the keyboard. */
+    takeUp(): void {
         const { resumeAt } = this;
         if (resumeAt === undefined || this.surface.hidden) {
             return;
@@ -201,8 +208,11 @@ export class Page {
         if (document.activeElement !== document.body) {
             this.resumeAt = undefined;
         } else if (resumeAt === null) {
-            this.resumeAt = undefined;
-            this.surface.focus({ preventScroll: true });
+            // a designer shown while the user is elsewhere takes nothing from them.
+            if (document.hasFocus()) {
+                this.resumeAt = undefined;
+                this.focusSelection();
+            }
         } else if (this.properties.goTo(resumeAt)) {
             this.resumeAt = undefined;
         }
@@ -256,8 +266,14 @@ export class Page {
         }
         this.drawSelection();
         if (focus) {
-            (last && last.isShown ? this.boxes.get(keyOf(last.control)) : this.surface)?.focus({ preventScroll: true });
+            this.focusSelection();
         }
+    }
+
+    // the last chosen control's box, or the drawing when that control isn't there.
+    private focusSelection(): void {
+        const last = this.selected().at(-1);
+        (last && last.isShown ? this.boxes.get(keyOf(last.control)) : this.surface)?.focus({ preventScroll: true });
     }
 
     // asks for the page a control is on, and for the page each of its containers is on.
@@ -440,7 +456,7 @@ export class Page {
         this.form = this.drawnForm = result.controls.find(control => control.control === null);
         this.controls = this.drawn = controlsOn(result.controls);
         this.all = byKey(this.controls);
-        const kept = first
+        const kept = first && this.selectionByName
             ? this.selection.map(name => this.controls.find(control => titleOf(control) === name)).filter(control => control !== undefined).map(control => keyOf(control.control))
             : this.selection.filter(key => this.all.has(key));
         this.drawBoxes();
@@ -678,7 +694,7 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             page.showPanels(data.panels);
             break;
         case "resume":
-            page.resume(data.property);
+            page.resume(data.property, data.controls);
             break;
         case "askRename":
             page.askName();
@@ -704,4 +720,5 @@ window.addEventListener("resize", () => {
         page.post({ type: "scale", scale });
     }
 });
+window.addEventListener("focus", () => page.takeUp());
 page.post({ type: "ready", scale });

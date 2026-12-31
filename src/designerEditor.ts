@@ -399,6 +399,8 @@ class Designer {
     private earlierVersions = 0;
     private pages: SelectedPage[] = [];
     private selection: readonly ControlId[] = [];
+    // whether a page has said what is selected: until one has, what a window loaded again kept is the page's alone.
+    private selectionTold = false;
     private controls: readonly FormControl[] = [];
     private controlsVersion = -1;
     private scale = 1;
@@ -507,7 +509,10 @@ class Designer {
 
     private async receive(message: FromPage): Promise<void> {
         switch (message.type) {
-            case "ready":
+            case "ready": {
+                // VS Code makes the page again after it hid it: the selection is this designer's to give back, not the old page's, which may not have drawn
+                // the last change.
+                const again = this.ready;
                 this.ready = true;
                 this.scale = message.scale;
                 this.announce();
@@ -515,14 +520,18 @@ class Designer {
                 if (this.resumeAt !== undefined) {
                     this.post({ type: "resume", property: this.resumeAt });
                     this.resumeAt = undefined;
+                } else if (again) {
+                    this.post({ type: "resume", property: null, controls: this.selectionTold ? this.selection : undefined });
                 }
                 break;
+            }
             case "scale":
                 this.scale = message.scale;
                 this.showing.ask();
                 break;
             case "select":
                 this.selection = message.controls;
+                this.selectionTold = true;
                 this.describing.ask();
                 this.listing.ask();
                 if (message.reveal) {

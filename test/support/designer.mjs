@@ -296,10 +296,10 @@ export async function openDesigner(controls) {
         };
         panels.push(panel);
         provider.resolveCustomTextEditor(document, panel);
-        const load = kept => {
+        const load = (kept, focused) => {
             early.length = 0;
             let ready = false;
-            const made = loadPage({ state: kept, onPost: message => (ready ? received.fire(message) : early.push(message)) });
+            const made = loadPage({ state: kept, focused, onPost: message => (ready ? received.fire(message) : early.push(message)) });
             ready = true;
             page = made;
             early.forEach(message => received.fire(message));
@@ -381,10 +381,21 @@ export async function openDesigner(controls) {
             setText(main, texts[text]);
             await settle();
         },
+        /** VS Code restores a designer in a window loaded again, with the state its page kept. */
+        restore(state) {
+            const restored = openPage(state);
+            return {
+                async makeAgain() {
+                    const made = restored.load(restored.page.state);
+                    await settle();
+                    return made;
+                },
+            };
+        },
         openAnother: path => openPage(undefined, path && documents.get(`file://${path}`)).page,
-        /** VS Code makes the page again after it hid it, with the state it kept. */
-        async makeAgain() {
-            const made = load(page.state);
+        /** VS Code makes the page again after it hid it, with the state it kept, and with the keyboard unless the user is elsewhere. */
+        async makeAgain({ focused = true } = {}) {
+            const made = load(page.state, focused);
             await settle();
             return made;
         },

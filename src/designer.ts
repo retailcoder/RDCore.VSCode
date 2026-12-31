@@ -363,8 +363,8 @@ export type ToPage =
     | { readonly type: "select"; readonly control: ControlId }
     | { readonly type: "folded"; readonly groups: readonly string[] }
     | { readonly type: "panels"; readonly panels: Panels }
-    // where the user was when the form was renamed: on a property, or on the drawing.
-    | { readonly type: "resume"; readonly property: string | null }
+    // where the user goes on in a page that follows another: on a property, or on the drawing. A page made again after it was hidden gets the selection too.
+    | { readonly type: "resume"; readonly property: string | null; readonly controls?: readonly ControlId[] }
     // what came of going to a handler: the platform's refusal, or nothing when it worked.
     | { readonly type: "handled"; readonly problem: string | null }
     // the editor's context menu asks to rename what is selected.
