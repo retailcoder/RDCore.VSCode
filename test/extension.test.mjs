@@ -49,8 +49,15 @@ async function activated() {
     const Uri = { file: fsPath => ({ scheme: "file", fsPath, toString: () => `editor:${fsPath}` }) };
     const workspaceFolder = { uri: Uri.file(opened), name: "opened", index: 0 };
     let factory, clientOptions, serverArguments;
-    const vscode = recorded({
+    // own properties only: the bundle copies a module's own properties as it imports it.
+    const vscode = {
         Uri,
+        EventEmitter: recorded(),
+        ConfigurationTarget: recorded(),
+        commands: recorded(),
+        l10n: recorded(),
+        lm: recorded(),
+        window: recorded(),
         workspace: recorded({
             workspaceFolders: [workspaceFolder],
             textDocuments: [],
@@ -62,16 +69,19 @@ async function activated() {
                 this.args = args;
             }
         },
-    });
-    const languageClient = recorded({
+    };
+    const languageClient = {
+        CancellationToken: recorded(),
+        MessageType: recorded(),
+        ShowMessageRequest: recorded(),
+        State: recorded(),
         LanguageClient: class {
             constructor(id, name, serverOptions, options) {
                 clientOptions = options;
-                this.start = serverOptions;
                 return recorded({ start: serverOptions });
             }
         },
-    });
+    };
     const childProcess = {
         spawn: (executable, args) => {
             serverArguments = args;
@@ -83,7 +93,7 @@ async function activated() {
     const load = name => (name === "vscode" ? vscode : name === "vscode-languageclient/node" ? languageClient
         : name === "node:child_process" ? childProcess : require(name));
     new Function("require", "module", "exports", code)(load, module, module.exports);
-    await module.exports.activate({ subscriptions: [], extension: { packageJSON: {} }, extensionUri: recorded() });
+    await module.exports.activate({ subscriptions: [], extension: { packageJSON: { contributes: { configuration: [] } } }, extensionUri: recorded() });
     // the server is started without the activation waiting for it.
     await turn();
 
