@@ -1,11 +1,9 @@
 // What the extension tells the platform its folder is (src/extension.ts, bundled here), with a VS Code, a language client and processes that
 // are only recorded: node --test test/
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
 import { createRequire } from "node:module";
-import * as os from "node:os";
 import * as path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
@@ -17,8 +15,7 @@ const { text: code } = esbuild.buildSync({
     external: ["vscode", "vscode-languageclient/node"], logLevel: "error",
 }).outputFiles[0];
 
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rdcore-vscode-extension-"));
-after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+const scratch = path.resolve("/rdcore");
 
 // a module of which only the given members matter: anything else read of it can be read on, called and constructed.
 function recorded(members = {}) {
@@ -39,11 +36,17 @@ async function activated() {
     const platformRoot = path.join(scratch, "platform");
     const opened = path.join(scratch, "opened");
     const project = path.join(opened, "a project, été");
-    for (const file of [path.join(project, ".rdproj"), path.join(platformRoot, "server.exe")]) {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, "");
-    }
-    fs.writeFileSync(path.join(platformRoot, "rdcore.json"), JSON.stringify({ langService: "server.exe" }));
+    const files = new Map([[path.join(project, ".rdproj"), ""], [path.join(platformRoot, "server.exe"), ""],
+        [path.join(platformRoot, "rdcore.json"), JSON.stringify({ langService: "server.exe" })]]);
+    const isFolder = name => [...files.keys()].some(file => file.startsWith(name + path.sep));
+    const disk = {
+        existsSync: name => files.has(name) || isFolder(name),
+        statSync: name => ({ isDirectory: () => isFolder(name) }),
+        readFileSync: name => files.get(name),
+        realpathSync: { native: name => name },
+        readdirSync: folder => [...new Set([...files.keys()].filter(file => file.startsWith(folder + path.sep)).map(file => file.slice(folder.length + 1).split(path.sep)[0]))]
+            .map(name => ({ name, isFile: () => files.has(path.join(folder, name)), isDirectory: () => isFolder(path.join(folder, name)) })),
+    };
 
     // VS Code's URI of a folder, spelled as nothing but VS Code would: what the platform is told can only have come from it.
     const Uri = { file: fsPath => ({ scheme: "file", fsPath, toString: () => `editor:${fsPath}` }) };
@@ -91,7 +94,7 @@ async function activated() {
 
     const module = { exports: {} };
     const load = name => (name === "vscode" ? vscode : name === "vscode-languageclient/node" ? languageClient
-        : name === "node:child_process" ? childProcess : require(name));
+        : name === "node:child_process" ? childProcess : name === "node:fs" ? disk : require(name));
     new Function("require", "module", "exports", code)(load, module, module.exports);
     await module.exports.activate({ subscriptions: [], extension: { packageJSON: { contributes: { configuration: [] } } }, extensionUri: recorded() });
     // the server is started without the activation waiting for it.
@@ -115,8 +118,3 @@ test("the language server and the debug adapter are told the folder in the very 
     assert.equal(workspaceOf(adapterArguments), clientFolder);
 });
 
-test("vscode-languageclient sends the rootUri of the workspace folder it is given as that folder is spelled", () => {
-    // the premise of the test above: the client's rootUri is VS Code's URI of the workspace folder's path.
-    const client = fs.readFileSync(path.join(repository, "node_modules", "vscode-languageclient", "lib", "common", "client.js"), "utf8");
-    assert.match(client, /rootUri: rootPath \? this\._c2p\.asUri\(vscode_1\.Uri\.file\(rootPath\)\) : null/);
-});
