@@ -6,6 +6,7 @@
   "command.openFormDesigner.title": "Ouvrir le concepteur de formulaires",
   "command.openFormText.title": "Ouvrir le texte du formulaire à côté",
   "command.renameControl.title": "Renommer…",
+  "command.viewCode.title": "Aller au code du formulaire depuis le concepteur",
   "command.newForm.title": "Nouveau formulaire…",
   "formDesigner.displayName": "Concepteur de formulaires (RDForms)",
   "debugger.module.description": "Le nom programmatique du module qui a le point d'entrée. Omettez-le pour exécuter le seul module standard qui déclare le point d'entrée.",
