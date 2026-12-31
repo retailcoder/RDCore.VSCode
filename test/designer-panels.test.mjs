@@ -250,6 +250,38 @@ test("with several controls selected the events ask for one, and come back with 
     assert.deepEqual([rows(page), note.hidden], [["Click", "Enter", "MouseDown"], true]);
 });
 
+test("the events are asked for only while their tab shows in a visible panel, and choosing the tab asks", async () => {
+    const designer = await openDesigner([button("cmdOK", 8)]);
+    const { page, asked } = designer;
+    const events = () => asked.filter(({ method }) => method === "events").length;
+    page.click(page.box("cmdOK"));
+    await designer.settle();
+    for (let edit = 0; edit < 10; edit++) {
+        await designer.writeHandler(`cmdOK_Enter${edit}`);
+    }
+    assert.equal(events(), 0);
+    page.click(tab(page, "events"));
+    await designer.settle();
+    assert.equal(events(), 1);
+    await designer.writeHandler("cmdOK_Click");
+    assert.equal(events(), 2);
+    page.click(tab(page, "category"));
+    await designer.writeHandler("cmdOK_Exit");
+    assert.equal(events(), 2);
+    page.click(tab(page, "events"));
+    await designer.settle();
+    designer.hidePanel();
+    await designer.writeHandler("cmdOK_MouseDown");
+    assert.equal(events(), 3);
+});
+
+test("the control list has the chosen entry whole in its tooltip", () => {
+    const page = open();
+    assert.equal(page.one("#control-list").title, "cmdOK (CommandButton)");
+    page.click(page.box("cmdTwo"), { ctrlKey: true });
+    assert.equal(page.one("#control-list").title, "severalControls");
+});
+
 test("the marks follow a handler that is written and a rename, and the focus stays on the event", async () => {
     const designer = await openDesigner([button("cmdOK", 8)]);
     const { page } = designer;

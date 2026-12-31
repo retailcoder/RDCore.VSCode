@@ -13,6 +13,7 @@ import {
     type FromPage,
     type PageStrings,
     type Panels,
+    type PanelTab,
     type PropertiesResult,
     type SelectedPage,
     type ShowResult,
@@ -373,6 +374,8 @@ class Designer {
     private controls: readonly FormControl[] = [];
     private controlsVersion = -1;
     private scale = 1;
+    // the tab this designer's page shows, which another designer may have made a different one of the remembered one.
+    private tab: PanelTab = DefaultPanels.tab;
     private ready = false;
     private disposed = false;
     /** Where the user is, while the form is renamed from this designer. */
@@ -488,6 +491,10 @@ class Designer {
                 await this.state.update(FoldedKey, withFold(this.folded, message.group, message.folded));
                 break;
             case "panels":
+                if (message.panels.tab) {
+                    this.tab = message.panels.tab;
+                    this.listing.ask();
+                }
                 await this.state.update(PanelsKey, { ...this.panels, ...message.panels });
                 break;
             case "place":
@@ -610,6 +617,7 @@ class Designer {
             return;
         }
 
+        this.tab = this.panels.tab;
         this.post({ type: "panels", panels: this.panels });
         this.post({ type: "platform", canEdit, canCode });
         this.post({ type: "folded", groups: this.folded });
@@ -769,9 +777,9 @@ class Designer {
         }
     }
 
-    // the events of the control selected, or of the form; none for several controls.
+    // the events of the control selected, or of the form; none for several controls, and nothing is asked for a tab nobody sees.
     private async listEvents(): Promise<void> {
-        if (!this.ready || !this.canCode || this.selection.length > 1 || (await this.unavailable())) {
+        if (!this.ready || !this.canCode || this.tab !== "events" || !this.panel.visible || this.selection.length > 1 || (await this.unavailable())) {
             return;
         }
 

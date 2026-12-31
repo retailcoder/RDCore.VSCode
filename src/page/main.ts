@@ -519,6 +519,8 @@ export class Page {
         }
 
         this.editing.drawHandles();
+        // a name the list cuts is whole in its tooltip.
+        this.controlList.title = this.controlList.options[this.controlList.selectedIndex]?.textContent ?? "";
         this.events.of(this.selection.length > 1 ? undefined : (this.all.get(last ?? "")?.control ?? null));
 
         const control = this.withPages();

@@ -58,6 +58,7 @@ export async function openDesigner(controls) {
         changed.fire({ document: target, contentChanges: [{}] });
     };
     const boxes = [];
+    const panels = [];
     const nothing = { dispose() {} };
     const never = () => nothing;
     const kept = new Map();
@@ -252,7 +253,12 @@ export async function openDesigner(controls) {
     // the language client needs VS Code whole; the designer takes only the protocol's error codes of it.
     const modules = { vscode, "vscode-languageclient/node": required("vscode-languageserver-protocol") };
     const loaded = { exports: {} };
-    new Function("require", "module", "exports", code)(name => modules[name] ?? required(name), loaded, loaded.exports);
+    // the editor's clock stands still: how long a test takes is no input of it.
+    const now = Date.now();
+    class StillDate extends Date {
+        static now = () => now;
+    }
+    new Function("require", "module", "exports", "Date", code)(name => modules[name] ?? required(name), loaded, loaded.exports, StillDate);
     loaded.exports.registerDesigner({ extensionUri: new Uri("/ext"), subscriptions: [], globalState: { get: (key, value) => kept.get(key) ?? value, update: async (key, value) => void kept.set(key, value) } }, platform);
 
     // everything that isn't held comes to its end.
@@ -267,13 +273,15 @@ export async function openDesigner(controls) {
         const received = new Signal();
         const early = [];
         let page;
-        provider.resolveCustomTextEditor(document, {
-            active: true, onDidDispose: closed.event,
+        const panel = {
+            active: true, visible: true, onDidDispose: closed.event,
             webview: {
                 asWebviewUri: uri => uri, onDidReceiveMessage: received.event,
                 postMessage: async message => page.send(JSON.parse(JSON.stringify(message))),
             },
-        });
+        };
+        panels.push(panel);
+        provider.resolveCustomTextEditor(document, panel);
         const load = kept => {
             early.length = 0;
             let ready = false;
@@ -292,6 +300,8 @@ export async function openDesigner(controls) {
     const form = () => JSON.parse([...documents.values()].find(({ uri }) => uri.path.endsWith(".xaml")).text);
     return {
         page, boxes, asked, settle, form,
+        /** VS Code hides the first designer's panel behind another tab. */
+        hidePanel: () => (panels[0].visible = false),
         /** The names the platform was asked about and the text didn't have. */
         unknown,
         control: name => form().controls.find(control => control.name === name),
