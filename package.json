@@ -546,6 +546,12 @@
         "command": "rdcore.newForm",
         "title": "%command.newForm.title%",
         "category": "RDCore"
+      },
+      {
+        "command": "rdcore.newFormBeside",
+        "title": "%command.newForm.title%",
+        "category": "RDCore",
+        "icon": "$(add)"
       }
     ],
     "customEditors": [
@@ -568,9 +574,14 @@
           "group": "navigation"
         },
         {
+          "command": "rdcore.newFormBeside",
+          "when": "activeCustomEditorId == rdcore.formDesigner && rdcore.canCreateForms",
+          "group": "navigation@1"
+        },
+        {
           "command": "rdcore.openFormText",
           "when": "activeCustomEditorId == rdcore.formDesigner",
-          "group": "navigation"
+          "group": "navigation@2"
         }
       ],
       "file/newFile": [
@@ -599,6 +610,10 @@
         },
         {
           "command": "rdcore.designer.renameControl",
+          "when": "false"
+        },
+        {
+          "command": "rdcore.newFormBeside",
           "when": "false"
         },
         {

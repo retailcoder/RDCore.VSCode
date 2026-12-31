@@ -39,7 +39,7 @@ import {
     withFold,
     withPage,
 } from "./designer";
-import { type FlowHost, type Form, type NewFormHost, newForm, openHandler, renameControl } from "./designerFlows";
+import { type FlowHost, type Form, type NewFormHost, folderOfForm, newForm, openHandler, renameControl } from "./designerFlows";
 import { Names } from "./designerNames";
 import { askName } from "./nameBox";
 
@@ -79,6 +79,8 @@ export function registerDesigner(context: vscode.ExtensionContext, platform: Des
     context.subscriptions.push(
         platform.onDidChange(offerNewForm),
         vscode.commands.registerCommand("rdcore.newForm", (folder?: vscode.Uri) => makeForm(platform, folder)),
+        // the + in a designer's title, which is given the open form's address: a command of its own, so that it is never taken for a folder.
+        vscode.commands.registerCommand("rdcore.newFormBeside", (form: vscode.Uri) => makeForm(platform, vscode.Uri.parse(folderOfForm(form.toString())))),
         forms,
         renamed,
         vscode.window.registerCustomEditorProvider(ViewType, {

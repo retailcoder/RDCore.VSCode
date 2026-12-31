@@ -122,6 +122,10 @@ export interface NewFormHost {
 }
 
 /** Makes a new form in a folder, under a name the user gives, and opens its designer. The platform names it and writes its files' text. */
+export function folderOfForm(form: string): string {
+    return new URL(".", form).href;
+}
+
 export async function newForm(host: NewFormHost, folder: string): Promise<void> {
     const ask = (name: string | null) => host.request<NewFormResult>(NewFormMethod, { folder, name });
     const proposed = await ask(null);

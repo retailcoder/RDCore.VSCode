@@ -1,9 +1,10 @@
 // The designer's steps to the code (out/designerFlows.js, built by esbuild.mjs), with a platform and an editor that are only recorded: node --test test/
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { newForm, openHandler, renameControl } = createRequire(import.meta.url)("../out/designerFlows.js");
+const { folderOfForm, newForm, openHandler, renameControl } = createRequire(import.meta.url)("../out/designerFlows.js");
 
 const form = { uri: "file:///lab/Main.xaml", moduleUri: "file:///lab/Main.rdform", text: () => "<Form/>" };
 const words = { changing: "changing", codeNotChanged: "code not changed" };
@@ -202,6 +203,17 @@ test("neither file is made when one of them is there, and nothing opens when VS 
         assert.equal(host.done.filter(([what]) => what === "create").length, creations);
         assert.ok(!host.done.some(([what]) => what === "open"));
     }
+});
+
+test("the designer's + makes the new form in the open form's folder", async () => {
+    const host = maker([proposal, made]);
+    await newForm(host, folderOfForm(`${folder}Board.xaml`));
+    assert.deepEqual(host.done[0], ["request", "rdcore/designer/newForm", { folder, name: null }]);
+
+    const { contributes } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    const title = contributes.menus["editor/title"].filter(({ command }) => command.startsWith("rdcore.newForm"));
+    assert.deepEqual(title.map(({ command }) => command), ["rdcore.newFormBeside"]);
+    assert.equal(contributes.commands.find(({ command }) => command === "rdcore.newFormBeside").icon, "$(add)");
 });
 
 test("a folder that takes no form says why, with no box", async () => {

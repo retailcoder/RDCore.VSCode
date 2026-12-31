@@ -153,7 +153,7 @@ Turn **Snap to grid** off to move and resize without snapping to the grid. With 
 - **Rename:** press F2, use **Rename…** in the context menu, or change the **Name** property. The platform renames the control with its event procedures and its uses. The form is renamed the same way, and its two files with it.
 - **Font:** the button beside a font opens a dialog with its name, size and styles.
 - **Tab order:** the **Tab order** button shows, beside each control the Tab key stops on, its turn.
-- **New form:** **RDCore: New Form…** is in the Command Palette, the **New File…** menu and a folder's context menu in the Explorer. It asks for a name, makes the `.rdform` and the `.xaml` together, so one undo removes both, and opens the designer.
+- **New form:** **RDCore: New Form…** is in the Command Palette, the **New File…** menu and a folder's context menu in the Explorer; the **+** button at the top of a designer makes a form in the open form's folder. It asks for a name, makes the `.rdform` and the `.xaml` together, so one undo removes both, and opens the designer.
 
 ## Debugging
 
