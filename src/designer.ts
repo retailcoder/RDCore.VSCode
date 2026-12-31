@@ -328,7 +328,7 @@ export interface Panels {
     readonly grid: boolean;
 }
 
-export const DefaultPanels: Panels = { toolbox: 140, properties: 260, tab: "category", snap: true, grid: true };
+export const DefaultPanels: Panels = { toolbox: 140, properties: 290, tab: "category", snap: true, grid: true };
 
 /** What the page asks of the editor. In both directions a control is the page's key for it, which a rename doesn't change (designerNames.ts). */
 export type FromPage =

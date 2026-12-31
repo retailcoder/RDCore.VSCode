@@ -398,6 +398,7 @@ test("the widths, the tab and the folded groups are there again in the next desi
     const designer = await openDesigner([button("cmdOK", 8)]);
     const { page } = designer;
     // Wide enough from the first for the French names of the tabs.
+    assert.equal(side(page).style.width, "290px");
     drag(page, "toolboxWidth", -100);
     drag(page, "propertiesWidth", -50);
     page.click(page.one(".properties").querySelector(".fold"));
@@ -406,7 +407,7 @@ test("the widths, the tab and the folded groups are there again in the next desi
 
     const next = designer.openAnother();
     await designer.settle();
-    assert.deepEqual([toolbox(next).style.width, side(next).style.width, tab(next, "name").getAttribute("aria-selected")], ["40px", "310px", "true"]);
+    assert.deepEqual([toolbox(next).style.width, side(next).style.width, tab(next, "name").getAttribute("aria-selected")], ["40px", "340px", "true"]);
     next.click(tab(next, "category"));
     assert.ok(next.one(".properties").querySelector(".content").hidden);
 });
