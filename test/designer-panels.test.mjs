@@ -431,4 +431,6 @@ test("the bar's buttons are icons alone, each with its name for a tooltip, and a
     assert.ok(buttons.every(one => one.querySelector("path")));
     assert.deepEqual(buttons.map(one => one.getAttribute("aria-pressed")), [null, "false", "true", "true"]);
     assert.equal(toolbar.children[1].getAttribute("role"), "separator");
+    // snap and show grid touch, as one group.
+    assert.deepEqual(toolbar.children[3].querySelectorAll("button").map(one => one.getAttribute("aria-label")), ["snap", "showGrid"]);
 });

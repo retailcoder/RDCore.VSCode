@@ -11,6 +11,14 @@ button, select, input { font: inherit; color: inherit; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
 .toolbar button { display: flex; align-items: center; justify-content: center; width: var(--control-height); height: var(--control-height); padding: 0; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
 .toolbar .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
+/* two buttons that go together: they touch, with one line between them, and the pressed or focused one is drawn whole over the other. */
+.toolbar .group { display: flex; }
+.toolbar .group button { position: relative; }
+.toolbar .group button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.toolbar .group button + button { margin-inline-start: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.toolbar .group button + button:not([aria-pressed="true"]) { border-inline-start-color: var(--vscode-contrastBorder, var(--vscode-panel-border)); }
+.toolbar .group button[aria-pressed="true"] { z-index: 1; }
+.toolbar .group button:focus-visible { z-index: 2; }
 .toolbar .separator { align-self: stretch; border-inline-start: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
 /* outside the button: inside, a pressed one's border would hide it. */
 .toolbar button:focus-visible { outline-offset: 1px; }
