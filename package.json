@@ -543,6 +543,11 @@
         "category": "RDCore"
       },
       {
+        "command": "rdcore.designer.viewCode",
+        "title": "%command.viewCode.title%",
+        "category": "RDCore"
+      },
+      {
         "command": "rdcore.newForm",
         "title": "%command.newForm.title%",
         "category": "RDCore"
@@ -619,9 +624,25 @@
         {
           "command": "rdcore.openFormText",
           "when": "activeCustomEditorId == rdcore.formDesigner"
+        },
+        {
+          "command": "rdcore.designer.viewCode",
+          "when": "activeCustomEditorId == rdcore.formDesigner"
         }
       ]
     },
+    "keybindings": [
+      {
+        "command": "rdcore.designer.viewCode",
+        "key": "f7",
+        "when": "activeCustomEditorId == rdcore.formDesigner && !editorTextFocus"
+      },
+      {
+        "command": "rdcore.openFormDesigner",
+        "key": "shift+f7",
+        "when": "editorTextFocus && !isInDiffEditor && resourceExtname =~ /^\\.rdform$/i && resource in rdcore.formFiles"
+      }
+    ],
     "breakpoints": [
       {
         "language": "vba"

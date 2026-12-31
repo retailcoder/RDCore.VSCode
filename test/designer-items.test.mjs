@@ -504,3 +504,12 @@ test("a dialog opened again still says why it was refused, and that the items ch
     assert.equal(field(page, 1, 2).value, "OAK");
     assert.deepEqual(designer.control("cboTree").items.map(one => one.Text), ["Pine", "Oak"]);
 });
+
+test("a dialog opened again in a page without the keyboard takes it, on its cell, once VS Code gives it: not the control behind it", async () => {
+    const designer = await editing();
+    designer.page.click(field(designer.page, 1, 2));
+    const page = await designer.makeAgain({ focused: false });
+    is(focused(page), page.document.body);
+    page.takeFocus();
+    is(focused(page), field(page, 1, 2));
+});

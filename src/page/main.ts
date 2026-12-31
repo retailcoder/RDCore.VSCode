@@ -5,7 +5,7 @@ import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
-import { type ItemsSoFar, askItems, newDialog } from "./itemsDialog";
+import { type ItemsDialog, type ItemsSoFar, askItems, newDialog } from "./itemsDialog";
 import { GridDots } from "./grid";
 import { EventList } from "./events";
 import { Kept, keep, say } from "./keep";
@@ -38,6 +38,8 @@ export class Page {
             const name = controls.length === 1 ? titleOf(this.all.get(keyOf(controls[0]))!) : format(strings.severalControls, controls.length);
             return this.editItems({ controls, property, ...newDialog(format(strings.itemsOf, property, name), was) });
         });
+    // the items dialog that is open, and what of it a page made again needs.
+    private dialog: ItemsDialog | undefined;
     private openItems: OpenItems | undefined;
     readonly toolboxBorder = new Border(strings.toolboxWidth, "toolbox", ToolboxLimits, 1, width => this.widen("toolbox", width), () => this.keepWidth("toolbox"));
     private readonly sideBorder = new Border(strings.propertiesWidth, "side", PropertiesLimits, -1, width => this.widen("properties", width), () => this.keepWidth("properties"));
@@ -55,8 +57,10 @@ export class Page {
     controls: readonly FormControl[] = [];
     form: FormItself | undefined;
     all: ReadonlyMap<string, FormControl> = new Map();
-    /** The keys of the selected controls, the last chosen at the end; none is the form itself. A page made again has their names until its first picture. */
+    /** The keys of the selected controls, the last chosen at the end; none is the form itself. */
     selection: string[] = [];
+    // a page has the names it kept itself, for a window loaded again, until its first picture; what the editor gives it are keys.
+    private selectionByName = true;
     readonly editing: Editing;
 
     private canCode = false;
@@ -197,14 +201,29 @@ export class Page {
         this.post({ type: "panels", panels: { [panel]: this.panels[panel] } });
     }
 
-    /** Goes on from where the user was in the page before this one. */
-    resume(property: string | null): void {
+    /** Goes on from where the user was in the page before this one; the editor gives the selection when it has it. */
+    resume(property: string | null, controls?: readonly ControlId[]): void {
+        if (controls) {
+            this.selection = controls.map(keyOf);
+            this.selectionByName = false;
+        }
         this.resumeAt = property;
         this.takeUp();
     }
 
-    private takeUp(): void {
-        const { resumeAt } = this;
+    /**
+     * Takes the focus back, on a property, on the drawing or in an open dialog, once what it goes to is there and VS Code has given the page the keyboard.
+     */
+    takeUp(): void {
+        const { resumeAt, dialog } = this;
+        // an open dialog has the keyboard, not what is behind it.
+        if (dialog) {
+            if (resumeAt === null && document.hasFocus()) {
+                this.resumeAt = undefined;
+                dialog.focus();
+            }
+            return;
+        }
         if (resumeAt === undefined || this.surface.hidden) {
             return;
         }
@@ -212,8 +231,11 @@ export class Page {
         if (document.activeElement !== document.body) {
             this.resumeAt = undefined;
         } else if (resumeAt === null) {
-            this.resumeAt = undefined;
-            this.surface.focus({ preventScroll: true });
+            // a designer shown while the user is elsewhere takes nothing from them.
+            if (document.hasFocus()) {
+                this.resumeAt = undefined;
+                this.focusSelection();
+            }
         } else if (this.properties.goTo(resumeAt)) {
             this.resumeAt = undefined;
         }
@@ -228,12 +250,17 @@ export class Page {
     // the dialog of a collection's items, as far as the user is with it.
     private editItems(open: OpenItems): Promise<void> {
         const { controls, property, was } = open;
-        return askItems(this.strings, open,
+        const dialog = this.dialog = askItems(this.strings, open,
             (items, answered) => this.edit({ kind: "set", controls, property, value: null, items }, { was, answered }),
             now => {
                 this.openItems = now && { controls, property, ...now };
                 this.keep();
             });
+        this.resumeAt = null;
+        this.takeUp();
+        return dialog.closed.then(() => {
+            this.dialog = undefined;
+        });
     }
 
     /** Opens again the dialog that was open in the page before this one; closing it takes the user to its property. */
@@ -286,8 +313,14 @@ export class Page {
         }
         this.drawSelection();
         if (focus) {
-            (last && last.isShown ? this.boxes.get(keyOf(last.control)) : this.surface)?.focus({ preventScroll: true });
+            this.focusSelection();
         }
+    }
+
+    // the last chosen control's box, or the drawing when that control isn't there.
+    private focusSelection(): void {
+        const last = this.selected().at(-1);
+        (last && last.isShown ? this.boxes.get(keyOf(last.control)) : this.surface)?.focus({ preventScroll: true });
     }
 
     // asks for the page a control is on, and for the page each of its containers is on.
@@ -476,7 +509,7 @@ export class Page {
         this.form = this.drawnForm = result.controls.find(control => control.control === null);
         this.controls = this.drawn = controlsOn(result.controls);
         this.all = byKey(this.controls);
-        const kept = first
+        const kept = first && this.selectionByName
             ? this.selection.map(name => this.controls.find(control => titleOf(control) === name)).filter(control => control !== undefined).map(control => keyOf(control.control))
             : this.selection.filter(key => this.all.has(key));
         this.drawBoxes();
@@ -676,6 +709,16 @@ page.surface.addEventListener("keydown", event => {
 
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
+        case "commit": {
+            // a text field enters what it has as it loses the focus, which it gets back.
+            const field = document.activeElement;
+            if (field instanceof HTMLInputElement) {
+                field.blur();
+                field.focus();
+            }
+            page.post({ type: "committed" });
+            break;
+        }
         case "platform":
             page.editing.enable(data.canEdit, data.canCode);
             page.properties.enable(data.canEdit, data.canCode);
@@ -704,7 +747,7 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             page.showPanels(data.panels);
             break;
         case "resume":
-            page.resume(data.property);
+            page.resume(data.property, data.controls);
             break;
         case "askRename":
             page.askName();
@@ -730,5 +773,6 @@ window.addEventListener("resize", () => {
         page.post({ type: "scale", scale });
     }
 });
+window.addEventListener("focus", () => page.takeUp());
 page.post({ type: "ready", scale });
 page.reopen();

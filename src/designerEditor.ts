@@ -99,6 +99,7 @@ export function registerDesigner(context: vscode.ExtensionContext, platform: Des
         // the designer's context menu (package.json, webview/context).
         vscode.commands.registerCommand("rdcore.designer.renameControl", () => [...designers].find(designer => designer.active)?.askRename()),
         vscode.commands.registerCommand("rdcore.openFormDesigner", (uri?: vscode.Uri) => openDesigner(uri)),
+        vscode.commands.registerCommand("rdcore.designer.viewCode", () => viewCode([...designers].find(designer => designer.active))),
         vscode.commands.registerCommand("rdcore.openFormText", async (uri?: vscode.Uri) => {
             const document = uri ?? activeFile();
             if (document) {
@@ -196,8 +197,33 @@ async function openDesigner(uri?: vscode.Uri): Promise<void> {
     const file = uri ?? activeFile();
     const document = (file && (await formDocument(file))) ?? (await pickForm());
     if (document) {
-        await vscode.commands.executeCommand("vscode.openWith", document, ViewType);
+        // a designer that is open already, in any group, comes to the front: no second one.
+        const viewColumn = columnShowing(input => input instanceof vscode.TabInputCustom && input.viewType === ViewType && input.uri.toString() === document.toString());
+        await vscode.commands.executeCommand("vscode.openWith", document, ViewType, { viewColumn, preview: false });
     }
+}
+
+// the group that has a tab, the active one first; nothing when none has.
+function columnShowing(has: (input: unknown) => boolean): vscode.ViewColumn | undefined {
+    const { all, activeTabGroup } = vscode.window.tabGroups;
+    return [activeTabGroup, ...all].find(group => group.tabs.some(tab => has(tab.input)))?.viewColumn;
+}
+
+// the code of the designer's form: its module, with the cursor where the user left it.
+async function viewCode(designer: Designer | undefined): Promise<void> {
+    if (!designer || !(await designer.commitTyped())) {
+        return;
+    }
+    if (!(await formDocument(designer.uri))) {
+        void vscode.window.showInformationMessage(noModule());
+        return;
+    }
+
+    await showCode(designer.uri.with({ path: otherHalf(designer.uri.path)! }));
+}
+
+function noModule(): string {
+    return vscode.l10n.t("This .xaml file has no .rdform file beside it, so it isn't an RDForms form.");
 }
 
 async function pickForm(): Promise<vscode.Uri | undefined> {
@@ -356,11 +382,11 @@ function openDocument(uri: vscode.Uri): vscode.TextDocument | undefined {
     return vscode.workspace.textDocuments.find(document => document.uri.toString() === target);
 }
 
-// a file in the group it is open in already, or else where the user is, with the cursor at a position.
-async function showCode(uri: vscode.Uri, at: vscode.Position): Promise<void> {
-    const open = vscode.window.tabGroups.all.find(group =>
-        group.tabs.some(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri.toString()));
-    await vscode.window.showTextDocument(uri, { viewColumn: open?.viewColumn, selection: new vscode.Range(at, at) });
+// a file in the group it is open in already, or else where the user is, with the cursor at a position, or where it is when none is given. It doesn't take
+// the place of a preview tab, which may be the designer's: that would close it.
+async function showCode(uri: vscode.Uri, at?: vscode.Position): Promise<void> {
+    const viewColumn = columnShowing(input => input instanceof vscode.TabInputText && input.uri.toString() === uri.toString());
+    await vscode.window.showTextDocument(uri, { viewColumn, preview: false, selection: at && new vscode.Range(at, at) });
 }
 
 // what the controls of each open document are called: two designers open on one form agree.
@@ -375,6 +401,8 @@ class Designer {
     private earlierVersions = 0;
     private pages: SelectedPage[] = [];
     private selection: readonly ControlId[] = [];
+    // whether a page has said what is selected: until one has, what a window loaded again kept is the page's alone.
+    private selectionTold = false;
     private controls: readonly FormControl[] = [];
     private controlsVersion = -1;
     private scale = 1;
@@ -386,6 +414,9 @@ class Designer {
     place: Place;
     // what the user does is done in its order: each action is asked against the text the one before it left.
     private acting: Promise<void> = Promise.resolve();
+    // who waits for the page to have entered what was typed, and how many of the user's changes the platform or VS Code refused.
+    private readonly committing: (() => void)[] = [];
+    private refusals = 0;
     private readonly showing = new Latest(() => inTurn(this.document.uri.toString(), () => this.show()), error => this.failed(error));
     private readonly describing = new Latest(() => this.describe(), error => this.failed(error));
     private readonly listing = new Latest(() => this.listEvents(), error => this.failed(error));
@@ -424,6 +455,7 @@ class Designer {
         );
         panel.onDidDispose(() => {
             this.disposed = true;
+            this.entered();
             this.subscriptions.forEach(subscription => subscription.dispose());
             this.moduleWatch.dispose();
         });
@@ -451,6 +483,26 @@ class Designer {
         this.post({ type: "askRename" });
     }
 
+    /**
+     * Enters what is typed in a field of the page and not entered yet, and waits for the user's changes to be made: the user is about to leave the
+     * designer. False when one was refused, which the page says.
+     */
+    async commitTyped(): Promise<boolean> {
+        const refusals = this.refusals;
+        if (this.ready && !this.disposed) {
+            await new Promise<void>(resolve => {
+                this.committing.push(resolve);
+                this.post({ type: "commit" });
+            });
+        }
+        await this.acting;
+        return this.refusals === refusals;
+    }
+
+    private entered(): void {
+        this.committing.splice(0).forEach(resolve => resolve());
+    }
+
     private post(message: ToPage): void {
         if (!this.disposed) {
             void this.panel.webview.postMessage(message);
@@ -459,7 +511,10 @@ class Designer {
 
     private async receive(message: FromPage): Promise<void> {
         switch (message.type) {
-            case "ready":
+            case "ready": {
+                // VS Code makes the page again after it hid it: the selection is this designer's to give back, not the old page's, which may not have drawn
+                // the last change.
+                const again = this.ready;
                 this.ready = true;
                 this.scale = message.scale;
                 this.announce();
@@ -467,14 +522,18 @@ class Designer {
                 if (this.resumeAt !== undefined) {
                     this.post({ type: "resume", property: this.resumeAt });
                     this.resumeAt = undefined;
+                } else if (again) {
+                    this.post({ type: "resume", property: null, controls: this.selectionTold ? this.selection : undefined });
                 }
                 break;
+            }
             case "scale":
                 this.scale = message.scale;
                 this.showing.ask();
                 break;
             case "select":
                 this.selection = message.controls;
+                this.selectionTold = true;
                 this.describing.ask();
                 this.listing.ask();
                 if (message.reveal) {
@@ -484,6 +543,9 @@ class Designer {
             case "page":
                 this.pages = withPage(this.pages, message.control, message.page);
                 this.showing.ask();
+                break;
+            case "committed":
+                this.entered();
                 break;
             case "edit":
                 this.act(() => this.edit(message.id, message.action, message.was));
@@ -646,6 +708,7 @@ class Designer {
 
         this.post({ type: "edited", id, version: this.version, select: select.map(control => this.names.keyFor(control)), problem });
         if (problem) {
+            this.refusals++;
             // the list of properties goes back to what the text says.
             this.describing.ask();
         }
@@ -705,6 +768,9 @@ class Designer {
         const before = this.version;
         const problem = await this.rename(control, newName);
         this.place = undefined;
+        if (problem) {
+            this.refusals++;
+        }
         this.post({ type: "edited", id, version: this.version, select: [], problem });
         // the line goes back to the name there is, also when the user gave the rename up at a question of the platform's.
         if (problem || this.version === before) {
@@ -768,7 +834,7 @@ class Designer {
     // why the platform can't show the form now, in a sentence, or nothing when it can.
     private async unavailable(): Promise<string | undefined> {
         if (!(await formDocument(this.document.uri))) {
-            return vscode.l10n.t("This .xaml file has no .rdform file beside it, so it isn't an RDForms form.");
+            return noModule();
         }
 
         const version = this.platform.version();

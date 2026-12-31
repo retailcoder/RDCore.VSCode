@@ -222,6 +222,16 @@ class Element extends Target {
         this.fire("focus", { bubbles: false });
         this.fire("focusin");
     }
+    blur() {
+        const { document } = this;
+        if (document.activeElement !== this) {
+            return;
+        }
+        this.commit?.();
+        document.activeElement = document.body;
+        this.fire("blur", { bubbles: false });
+        this.fire("focusout");
+    }
     getBoundingClientRect() {
         return { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
     }
@@ -318,12 +328,13 @@ class Dialog extends Element {
 }
 
 /** A page, as VS Code loads it, with the state it kept when there is one, in an editor of a width; `onPost` hears what it asks of the editor. */
-export function loadPage({ state, onPost, width = 1200 } = {}) {
+export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
     const document = {
         createElement: tag => new (tag === "input" ? Input : tag === "select" ? Select : tag === "dialog" ? Dialog : Element)(document, tag),
         createElementNS: (namespace, tag) => Object.assign(new Element(document, tag), { namespaceURI: namespace }),
         getElementById: id => document.body.querySelector(`#${id}`),
         querySelectorAll: selector => document.body.querySelectorAll(selector),
+        hasFocus: () => focused,
     };
     const window = Object.assign(new Target(), { devicePixelRatio: 1, innerWidth: width });
     document.body = document.createElement("body");
@@ -416,6 +427,11 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         moveTo(x, y) {
             at = { clientX: x, clientY: y };
             pressed.fire("pointermove", at);
+        },
+        /** VS Code gives the page the keyboard. */
+        takeFocus() {
+            focused = true;
+            window.fire("focus", { bubbles: false });
         },
         /** The editor gets another width. */
         resize(width) {

@@ -63,6 +63,11 @@ export async function openDesigner(controls) {
     const never = () => nothing;
     const kept = new Map();
     let provider;
+    const registered = new Map();
+    // what the editor showed in a text editor, the messages it said, and the files that aren't there.
+    const shown = [];
+    const messages = [];
+    const missing = new Set();
     const vscode = {
         Uri,
         Disposable: { from: () => nothing },
@@ -86,9 +91,11 @@ export async function openDesigner(controls) {
         TextEditorSelectionChangeKind: {},
         l10n: { t: (text, ...values) => text.replace(/\{(\d)\}/g, (_, at) => values[at]) },
         env: { language: "en" },
-        commands: { registerCommand: never, executeCommand: async (...command) => void commands.push(command) },
+        commands: { registerCommand: (name, run) => (registered.set(name, run), nothing), executeCommand: async (...command) => void commands.push(command) },
         window: {
             tabGroups, visibleTextEditors: [], onDidChangeTextEditorSelection: never,
+            showTextDocument: async (uri, options) => void shown.push({ path: uri.path, ...options }),
+            showInformationMessage: async message => void messages.push(message),
             registerCustomEditorProvider: (_, given) => ((provider = given), nothing),
             createInputBox() {
                 const [accepted, hidden, valueChanged] = [new Signal(), new Signal(), new Signal()];
@@ -105,7 +112,14 @@ export async function openDesigner(controls) {
             get textDocuments() {
                 return [...documents.values()];
             },
-            fs: { stat: async () => ({}) },
+            fs: {
+                stat: async uri => {
+                    if (missing.has(uri.path)) {
+                        throw new Error("not found");
+                    }
+                    return {};
+                },
+            },
             openTextDocument: async uri => documents.get(uri.toString()),
             onDidChangeTextDocument: changed.event, onDidCreateFiles: never, onDidDeleteFiles: never, onDidRenameFiles: renamedFiles.event,
             createFileSystemWatcher: () => ({ onDidCreate: never, onDidChange: never, onDidDelete: never, ...nothing }),
@@ -305,24 +319,34 @@ export async function openDesigner(controls) {
         };
         panels.push(panel);
         provider.resolveCustomTextEditor(document, panel);
-        const load = kept => {
+        const load = (kept, focused) => {
             early.length = 0;
             let ready = false;
-            const made = loadPage({ state: kept, onPost: message => (ready ? received.fire(message) : early.push(message)) });
+            const made = loadPage({ state: kept, focused, onPost: message => (ready ? received.fire(message) : early.push(message)) });
             ready = true;
             page = made;
             early.forEach(message => received.fire(message));
             return made;
         };
-        return { page: load(state), load, shown: () => page };
+        return { page: load(state), load, latest: () => page };
     }
 
-    const { page, load, shown } = openPage();
+    const { page, load, latest } = openPage();
     await settle();
     const texts = [];
     const form = () => JSON.parse([...documents.values()].find(({ uri }) => uri.path.endsWith(".xaml")).text);
     return {
-        page, boxes, asked, settle, form,
+        page, boxes, asked, settle, form, shown, messages,
+        /** The user runs one of the extension's commands, by a key or the palette. */
+        async run(command, ...args) {
+            const done = registered.get(command)(...args);
+            await settle();
+            return { done };
+        },
+        /** A file is not in the folder. */
+        remove: path => missing.add(path),
+        /** The designers the editor asked VS Code to open or bring to the front, with where. */
+        opened: () => commands.filter(([command]) => command === "vscode.openWith").map(([, uri, , options]) => ({ path: uri.path, ...options })),
         /** VS Code hides the first designer's panel behind another tab. */
         hidePanel: () => (panels[0].visible = false),
         /** The names the platform was asked about and the text didn't have. */
@@ -354,10 +378,14 @@ export async function openDesigner(controls) {
             renamedFiles.fire({ files: files.map(([from, to]) => ({ oldUri: new Uri(from), newUri: new Uri(to) })) });
             await settle();
         },
-        /** The text editors in each column, with the user in one of them: a path, after a * for the one shown. */
+        /** The editors in each column, with the user in one of them: a path, after a * for the one shown; a designer's path after "designer:". */
         showTabs(columns, event = { closed: [] }, active = 1) {
             tabGroups.all = columns.map((names, index) => {
-                const tabs = names.map(name => ({ input: new vscode.TabInputText(new Uri(name.replace("*", ""))), isActive: name.startsWith("*") }));
+                const tabs = names.map(name => {
+                    const path = name.replace("*", "").replace("designer:", "");
+                    const input = name.includes("designer:") ? new vscode.TabInputCustom(new Uri(path), "rdcore.formDesigner") : new vscode.TabInputText(new Uri(path));
+                    return { input, isActive: name.startsWith("*") };
+                });
                 return { viewColumn: index + 1, isActive: index + 1 === active, tabs, activeTab: tabs.find(({ isActive }) => isActive) };
             });
             tabGroups.activeTabGroup = tabGroups.all[active - 1];
@@ -376,11 +404,22 @@ export async function openDesigner(controls) {
             setText(main, texts[text]);
             await settle();
         },
+        /** VS Code restores a designer in a window loaded again, with the state its page kept. */
+        restore(state) {
+            const restored = openPage(state);
+            return {
+                async makeAgain() {
+                    const made = restored.load(restored.page.state);
+                    await settle();
+                    return made;
+                },
+            };
+        },
         openAnother: path => openPage(undefined, path && documents.get(`file://${path}`)).page,
-        /** VS Code makes the page again after it hid it, with the state it kept. */
-        async makeAgain() {
+        /** VS Code makes the page again after it hid it, with the state it kept, and with the keyboard unless the user is elsewhere. */
+        async makeAgain({ focused = true } = {}) {
             // the state of the page that was there last, which may itself be one made again.
-            const made = load(shown().state);
+            const made = load(latest().state, focused);
             await settle();
             return made;
         },

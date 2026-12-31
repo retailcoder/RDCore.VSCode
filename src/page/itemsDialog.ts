@@ -25,11 +25,18 @@ export interface ItemsSoFar {
 /** A dialog that nothing has been done in yet. */
 export const newDialog = (title: string, was: DesignerItems): ItemsSoFar => ({ title, was, rows: was.rows, row: 0, column: Math.max(0, was.columns.findIndex(isEditable)) });
 
+/** A dialog that is open. */
+export interface ItemsDialog {
+    /** Resolves when the dialog is closed, by Cancel or by an OK that the platform took. */
+    readonly closed: Promise<void>;
+    /** Puts the keyboard on the cell the dialog was opened on. */
+    focus(): void;
+}
+
 /**
- * Edits the items of a collection; `remember` hears how far the user is, and nothing once the dialog is closed. Resolves when it is closed, by Cancel or by an OK
- * that the platform took.
+ * Edits the items of a collection; `remember` hears how far the user is, and nothing once the dialog is closed. The caller gives it the keyboard.
  */
-export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, remember: (now: ItemsSoFar | undefined) => void): Promise<void> {
+export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, remember: (now: ItemsSoFar | undefined) => void): ItemsDialog {
     const { title, was } = from;
     const { columns, rows: read, note } = was;
     let items = from.rows;
@@ -268,15 +275,20 @@ export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, rem
 
     draw();
     document.body.append(dialog);
-    return new Promise(resolve => {
-        dialog.addEventListener("close", () => {
-            isOpen = false;
-            window.removeEventListener("keydown", escape, true);
-            dialog.remove();
-            remember(undefined);
-            resolve();
-        });
-        dialog.showModal();
-        go(row);
-    });
+    const closed = new Promise<void>(resolve => dialog.addEventListener("close", () => {
+        isOpen = false;
+        window.removeEventListener("keydown", escape, true);
+        dialog.remove();
+        remember(undefined);
+        resolve();
+    }));
+    offer();
+    dialog.showModal();
+    return {
+        closed,
+        focus: () => {
+            column = from.column;
+            go(from.row);
+        },
+    };
 }
