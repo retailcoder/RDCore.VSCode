@@ -321,18 +321,17 @@ export async function openDesigner(controls) {
             renamedFiles.fire({ files: files.map(([from, to]) => ({ oldUri: new Uri(from), newUri: new Uri(to) })) });
             await settle();
         },
-        /** The text editors in each column, the first of them the active one: a path, after a * for the one shown and with a ! for one not saved. */
-        showTabs(columns, event = { closed: [] }) {
+        /** The text editors in each column, with the user in one of them: a path, after a * for the one shown. */
+        showTabs(columns, event = { closed: [] }, active = 1) {
             tabGroups.all = columns.map((names, index) => {
-                const tabs = names.map(name => ({ input: new vscode.TabInputText(new Uri(name.replace(/[*!]/g, ""))), isActive: name.includes("*"), isDirty: name.includes("!") }));
-                return { viewColumn: index + 1, isActive: index === 0, tabs, activeTab: tabs.find(({ isActive }) => isActive) };
+                const tabs = names.map(name => ({ input: new vscode.TabInputText(new Uri(name.replace("*", ""))), isActive: name.startsWith("*") }));
+                return { viewColumn: index + 1, isActive: index + 1 === active, tabs, activeTab: tabs.find(({ isActive }) => isActive) };
             });
-            tabGroups.activeTabGroup = tabGroups.all[0];
+            tabGroups.activeTabGroup = tabGroups.all[active - 1];
             tabsChanged.fire(event);
         },
-        /** How the designer was opened again since the last time this was asked: in the active editor, or in another column. */
-        reopened: () => commands.splice(0).filter(([command]) => /open/i.test(command)).map(([command, ...args]) =>
-            command === "reopenActiveEditorWith" ? "here" : `${args[0].path} in ${args[2].viewColumn}${args[2].preserveFocus ? "" : ", with the focus"}`),
+        /** How often the designer took the active editor's place since the last time this was asked. */
+        reopened: () => commands.splice(0).filter(([command, type]) => command === "reopenActiveEditorWith" && type === "rdcore.formDesigner").length,
         /** The user closes the platform's question about a rename with no answer. */
         giveUpRenames: () => (givesUp = true),
         refuseEdits: (typed = () => {}) => (refused = typed),

@@ -370,7 +370,7 @@ test("the designer comes back in place of the text VS Code shows of a renamed fo
     for (const [shown, from, to] of [["/lab/Order.xaml", "/lab/Main.xaml", "/lab/Order.xaml"], ["/shop/Main.xaml", "/lab", "/shop"]]) {
         const designer = await open(null);
         await designer.closeAndRename(1, [[`*${shown}`]], ["/lab/Other.bas", "/lab/More.bas"], [from, to]);
-        assert.deepEqual(designer.reopened(), ["here"]);
+        assert.equal(designer.reopened(), 1);
     }
 });
 
@@ -378,29 +378,31 @@ test("no designer is opened for another file's rename, or in place of a text tha
     for (const [tabs, from, to] of [[[["*/lab/Main.xaml"]], "/lab/Other.bas", "/lab/More.bas"], [[["*/lab/Order.xaml"], ["*/lab/Other.bas"]], "/lab/Main.xaml", "/lab/Order.xaml"]]) {
         const designer = await open(null);
         await designer.closeAndRename(2, tabs, [from, to]);
-        assert.deepEqual(designer.reopened(), []);
+        assert.equal(designer.reopened(), 0);
     }
 });
 
 test("a designer behind another tab comes back once its tab is shown, and once only", async () => {
     const designer = await open(null);
-    await designer.closeAndRename(1, [["*/lab/Program.bas", "/lab/Order.xaml!"]], ["/lab/Main.xaml", "/lab/Order.xaml"]);
-    assert.deepEqual(designer.reopened(), []);
-    designer.showTabs([["/lab/Program.bas", "*/lab/Order.xaml!"]]);
+    await designer.closeAndRename(1, [["*/lab/Program.bas", "/lab/Order.xaml"]], ["/lab/Main.xaml", "/lab/Order.xaml"]);
+    assert.equal(designer.reopened(), 0);
+    designer.showTabs([["/lab/Program.bas", "*/lab/Order.xaml"]]);
     await designer.settle();
-    assert.deepEqual(designer.reopened(), ["here"]);
+    assert.equal(designer.reopened(), 1);
     // the text the user opens later is what they asked for.
     designer.showTabs([["*/lab/Order.xaml"]]);
     await designer.settle();
-    assert.deepEqual(designer.reopened(), []);
+    assert.equal(designer.reopened(), 0);
 });
 
-test("a designer in another column comes back there without the focus, unless its text isn't saved: VS Code would ask about it", async () => {
-    for (const [text, reopened] of [["*/lab/Order.xaml", ["/lab/Order.xaml in 2"]], ["*/lab/Order.xaml!", []]]) {
-        const designer = await open(null);
-        await designer.closeAndRename(2, [["*/lab/Program.bas"], [text]], ["/lab/Main.xaml", "/lab/Order.xaml"]);
-        assert.deepEqual(designer.reopened(), reopened);
-    }
+test("a designer in another column comes back once the user is in that column", async () => {
+    const designer = await open(null);
+    const columns = [["*/lab/Program.bas"], ["*/lab/Order.xaml"]];
+    await designer.closeAndRename(2, columns, ["/lab/Main.xaml", "/lab/Order.xaml"]);
+    assert.equal(designer.reopened(), 0);
+    designer.showTabs(columns, undefined, 2);
+    await designer.settle();
+    assert.equal(designer.reopened(), 1);
 });
 
 test("an Undo of a rename, and its Redo, keep the control selected, and what is under way goes to the name there is", async () => {

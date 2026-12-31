@@ -255,8 +255,8 @@ type Place = string | null | undefined;
 
 // the designers VS Code closes because their file is renamed: it opens the file again in its default editor, which is the text for a .xaml, and only then
 // tells of the rename. In the active editor, the designer takes that text's place, by the command VS Code has for its own "Reopen Editor With...": no
-// other one replaces an editor whose file has changes, as after an Undo of the rename, without asking to save it. A tab behind another one waits until it
-// is shown, and so does one with changes in a group that isn't the active one.
+// other one replaces an editor whose file has changes, as after an Undo of the rename, without asking to save it. A tab behind another one, or in another
+// group, waits until the user is there.
 class RenamedForms implements vscode.Disposable {
     private closed: { readonly uri: string; readonly column: vscode.ViewColumn; readonly at: number }[] = [];
     // the tabs that have the text in a designer's place.
@@ -319,13 +319,11 @@ class RenamedForms implements vscode.Disposable {
             const group = vscode.window.tabGroups.all.find(({ viewColumn }) => viewColumn === form.column);
             const tab = group?.tabs.find(({ input }) => input instanceof vscode.TabInputText && input.uri.toString() === form.uri);
             if (!group || !tab) {
+                // the tab was closed.
                 continue;
             }
             if (tab.isActive && group.isActive) {
                 await vscode.commands.executeCommand("reopenActiveEditorWith", ViewType);
-            } else if (tab.isActive && !tab.isDirty) {
-                const { uri } = tab.input as vscode.TabInputText;
-                await vscode.commands.executeCommand("vscode.openWith", uri, ViewType, { viewColumn: form.column, preserveFocus: true });
             } else {
                 this.waiting.push(form);
             }
