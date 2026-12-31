@@ -1,7 +1,8 @@
 // The events of the selected control, or of the form: the handled ones are bold, and each row goes to its handler, which the platform writes when there is
 // none. The rows are an ARIA grid: the arrow keys go from row to row, and the Tab key to the row's button.
 import { type ControlId, type EventsResult, type FormEvent, type PageStrings, keyOf } from "../designer";
-import { byName, el, format } from "./dom";
+import { byName, el, format, setAttributes } from "./dom";
+import { Kept, keep, say } from "./keep";
 import { moveIn, typedIn } from "./listbox";
 
 // letters typed one soon after another make one word.
@@ -20,6 +21,7 @@ export class EventList {
     private active: string | undefined;
     private typed = "";
     private typedAt = 0;
+    private readonly kept = new Kept<HTMLElement>();
 
     constructor(private readonly strings: PageStrings, private readonly choose: (control: ControlId | null, event: string) => void) {
         this.rows.setAttribute("aria-label", strings.events);
@@ -72,25 +74,40 @@ export class EventList {
         const focused = this.rows.contains(document.activeElement) ? document.activeElement : null;
         const onButton = this.isButton(focused);
         const { scrollTop } = this.rows;
-        this.rows.replaceChildren(...this.events.map(event => this.row(event)));
+        const take = this.kept.draw();
+        keep(this.rows, this.events.map(event => {
+            const row = take(`${event.name}\n${event.isDefault}`, () => this.row(event));
+            this.mark(row, event);
+            return row;
+        }));
         this.rows.scrollTop = scrollTop;
         const row = this.all.find(row => row.dataset.name === this.active) ?? this.all.find((_, index) => this.events[index].isDefault) ?? this.all[0];
         this.activate(row);
         if (focused) {
-            (onButton ? row?.querySelector<HTMLElement>(".more") : row)?.focus();
+            // what the user is on keeps the keyboard while its event is there.
+            const next = this.rows.contains(focused) ? focused as HTMLElement : onButton ? row?.querySelector<HTMLElement>(".more") : row;
+            if (next && document.activeElement !== next) {
+                next.focus();
+            }
         }
     }
 
-    private row({ name, isDefault, isHandled }: FormEvent): HTMLElement {
+    private row({ name, isDefault }: FormEvent): HTMLElement {
+        const row = el("div", { class: "event", role: "row", "aria-describedby": "event-description" },
+            el("span", { class: "name", role: "gridcell", title: name }, name, ...(isDefault ? [" ", el("span", { class: "mark" }, this.strings.defaultEvent)] : [])),
+            el("span", { role: "gridcell" }, el("button", { type: "button", class: "more" }, "…")));
+        row.dataset.name = name;
+        return row;
+    }
+
+    // what a row says that a handler written, or gone, changes.
+    private mark(row: HTMLElement, { name, isDefault, isHandled }: FormEvent): void {
         const { strings } = this;
         const label = format(isHandled ? strings.goToHandler : strings.writeHandler, name);
         const marks = [...(isDefault ? [strings.defaultSpoken] : []), ...(isHandled ? [strings.handled] : [])];
-        const row = el("div", { class: "event", role: "row", "aria-label": [name, ...marks].join(", "), "aria-describedby": "event-description" },
-            el("span", { class: "name", role: "gridcell", title: name }, name, ...(isDefault ? [" ", el("span", { class: "mark" }, strings.defaultEvent)] : [])),
-            el("span", { role: "gridcell" }, el("button", { type: "button", class: "more", "aria-label": label, title: label }, "…")));
-        row.dataset.name = name;
+        row.setAttribute("aria-label", [name, ...marks].join(", "));
+        setAttributes(row.querySelector(".more")!, { "aria-label": label, title: label });
         row.classList.toggle("handled", isHandled);
-        return row;
     }
 
     private get all(): HTMLElement[] {
@@ -110,7 +127,7 @@ export class EventList {
         for (const other of this.all) {
             other.tabIndex = other.querySelector<HTMLElement>(".more")!.tabIndex = other === row ? 0 : -1;
         }
-        this.description.textContent = this.events.find(({ name }) => name === row?.dataset.name)?.description ?? "";
+        say(this.description, this.events.find(({ name }) => name === row?.dataset.name)?.description ?? "");
     }
 
     private take(row: HTMLElement | undefined): void {

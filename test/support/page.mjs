@@ -142,12 +142,20 @@ class Element extends Target {
     prepend(...nodes) {
         this.children.unshift(...nodes.map(node => this.adopt(node)));
     }
+    insertBefore(node, next) {
+        const adopted = this.adopt(node);
+        this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, adopted);
+    }
+    get parentElement() {
+        return this.parent instanceof Element ? this.parent : null;
+    }
     after(node) {
         const adopted = this.parent.adopt(node);
         this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, adopted);
     }
     remove() {
         if (this.parent) {
+            this.document.removed?.(this);
             // the focus of what is taken off the page is the page's body.
             if (this.contains(this.document.activeElement)) {
                 this.document.activeElement = this.document.body;
@@ -339,9 +347,13 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
     const one = selector => all(selector)[0] ?? null;
     let pressed = null;
     let at = { clientX: 0, clientY: 0 };
+    // as in a browser: what is taken out of the page under the mouse, even to be put back at once, gets no click.
+    let lost = false;
+    document.removed = node => (lost ||= pressed !== null && node.contains(pressed));
     // a press gives the focus to the nearest element that takes it, once the page has heard of the press.
     const press = (element, init = {}) => {
         pressed = element;
+        lost = false;
         at = { clientX: 0, clientY: 0 };
         element.fire("pointerdown", { ...at, ...init });
         if (element.fire("mousedown", { ...at, ...init }).defaultPrevented) {
@@ -358,7 +370,9 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         const element = pressed;
         pressed = null;
         element.fire("pointerup", { ...at, ...init });
-        element.fire("click", init);
+        if (!lost) {
+            element.fire("click", init);
+        }
     };
     return {
         document, posted, one, all, press, release,

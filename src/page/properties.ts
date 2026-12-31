@@ -5,10 +5,17 @@ import { ComboBox } from "./comboBox";
 import { byName, el, format, setAttributes } from "./dom";
 import type { Folds } from "./folds";
 import { askFont } from "./fontDialog";
-import { picker, swatch } from "./swatch";
+import { Kept, keep, say } from "./keep";
+import { picker, showColor, swatch } from "./swatch";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
+
+/** A property's row, which stays on the page for as long as it is the same kind of row: what the platform says of it is put into it. */
+interface Row {
+    readonly element: HTMLElement;
+    update(property: FormProperty): void;
+}
 
 export class PropertyList {
     private readonly rows = el("div", { class: "rows" });
@@ -23,6 +30,10 @@ export class PropertyList {
     private isDue = false;
     private byCategory = true;
     private held = false;
+    // what is on the page, which the next answer changes in place: the rows, the categories' groups, and the platform's sentence.
+    private readonly kept = new Kept<Row>();
+    private readonly groups = new Kept<HTMLElement>();
+    private readonly problem = el("p", { role: "status" });
 
     constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename, private readonly folds: Folds) {
         this.rows.addEventListener("focusin", event => this.describe(event.target));
@@ -118,104 +129,179 @@ export class PropertyList {
 
         const { controls, result: { properties, problem } } = this.last;
 
-        const focused = this.rows.contains(document.activeElement) ? this.nameAt(document.activeElement) : undefined;
-        const focusedGroup = this.rows.contains(document.activeElement) && document.activeElement!.matches(".fold")
-            ? document.activeElement!.closest<HTMLElement>("[data-fold]")?.dataset.fold : undefined;
+        const inRows = this.rows.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
+        const focused = inRows && this.nameAt(inRows);
+        const focusedGroup = inRows?.matches(".fold") ? inRows.closest<HTMLElement>("[data-fold]")?.dataset.fold : undefined;
         const { scrollTop } = this.rows;
-        const old = this.rows.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement ? document.activeElement : undefined;
+        const old = inRows instanceof HTMLInputElement ? inRows : undefined;
         const onSwatch = old?.type === "color";
+        const oldText = old?.value;
+        const [start, end] = [old?.selectionStart, old?.selectionEnd];
+
+        // another selection's row, or one of another kind, is another row.
+        const selection = controls.map(keyOf).join("\n");
+        const take = this.kept.draw();
+        const rowOf = (property: FormProperty): HTMLElement => {
+            const kind = this.kindOf(controls, property);
+            const row = take([selection, property.name, kind].join("\n"), () => this.row(controls, property, kind));
+            row.update(property);
+            return row.element;
+        };
         // the categories are in the platform's order; the order of the names is the editor's.
-        this.rows.replaceChildren(...(this.byCategory
-            ? [...Map.groupBy(properties, property => property.category)].map(([category, ones]) =>
-                this.folds.group("properties", category, ones.map(property => this.row(controls, property))))
-            : [...properties].sort(byName).map(property => this.row(controls, property))));
-        if (problem) {
-            this.rows.prepend(el("p", { role: "status" }, problem));
-        }
+        const group = this.groups.draw();
+        const list = this.byCategory
+            ? [...Map.groupBy(properties, property => property.category)].map(([category, ones]) => {
+                const made = group(category, () => this.folds.group("properties", category, []));
+                keep(made.querySelector(".content")!, ones.map(rowOf));
+                return made;
+            })
+            : [...properties].sort(byName).map(rowOf);
+        say(this.problem, problem ?? "");
+        keep(this.rows, problem ? [this.problem, ...list] : list);
         this.rows.scrollTop = scrollTop;
         const again = focused === undefined ? undefined : this.rowOf(focused);
         this.description.textContent = again?.dataset.description ?? "";
-        const field = again && ((onSwatch && again.querySelector<HTMLElement>("input[type=\"color\"]")) || this.fieldOf(again));
-        field?.focus();
-        if (focusedGroup !== undefined) {
+        // the element the user is on keeps the keyboard while it is in the list; else its row's field takes it.
+        const stays = inRows !== undefined && this.rows.contains(inRows);
+        const field = stays ? inRows : again && ((onSwatch && again.querySelector<HTMLElement>("input[type=\"color\"]")) || this.fieldOf(again));
+        if (field && document.activeElement !== field) {
+            field.focus();
+        }
+        if (!stays && focusedGroup !== undefined) {
             [...this.rows.querySelectorAll<HTMLElement>("[data-fold]")].find(group => group.dataset.fold === focusedGroup)?.querySelector<HTMLElement>(".fold")?.focus();
         }
         if (field instanceof HTMLInputElement && field.type === "text") {
             // where the user is in the same text stays, so that what they type next goes where they put it.
-            if (old && old.value === field.value) {
-                field.setSelectionRange(old.selectionStart, old.selectionEnd);
-            } else {
+            if (oldText !== field.value) {
                 field.select();
+            } else if (field !== old) {
+                field.setSelectionRange(start!, end!);
             }
         }
     }
 
-    private row(controls: readonly ControlId[], property: FormProperty): HTMLElement {
-        const renames = this.canCode && controls.length <= 1 && property.name === NameProperty;
+    // rows of one kind are made of the same elements, and differ only in what these say.
+    private kindOf(controls: readonly ControlId[], property: FormProperty): "rename" | "read" | "font" | "text" | "select" | "combo" {
+        if (this.canCode && controls.length <= 1 && property.name === NameProperty) {
+            return "rename";
+        }
+        const { choices, editor } = property;
         // a font is changed by its dialog, on a platform that edits one.
-        const isFont = property.editor === "font";
-        const canSet = renames || (this.canEdit && !property.isReadOnly && property.editor !== "none" && (!isFont || this.canCode));
-        const row = el("div", { class: "property" }, el("span", { class: "name", title: property.name }, property.name));
-        row.classList.toggle("changed", !property.isDefault);
-        row.dataset.name = property.name;
-        row.dataset.description = property.description;
-        const color = property.editor === "color" ? property.value : null;
-        if (!canSet) {
-            if (color !== null) {
-                row.append(swatch(color, format(this.strings.colorOf, color)));
+        if (!this.canEdit || property.isReadOnly || editor === "none" || (editor === "font" && !this.canCode)) {
+            return "read";
+        }
+        return editor === "font" ? "font" : choices.length === 0 ? "text" : editor === "choice" || editor === "yesNo" ? "select" : "combo";
+    }
+
+    private row(controls: readonly ControlId[], first: FormProperty, kind: ReturnType<PropertyList["kindOf"]>): Row {
+        const { name } = first;
+        const element = el("div", { class: "property" }, el("span", { class: "name", title: name }, name));
+        element.dataset.name = name;
+        const mark = (property: FormProperty): void => {
+            element.classList.toggle("changed", !property.isDefault);
+            element.dataset.description = property.description;
+        };
+        const valueText = el("span", { class: "value" });
+        const showValue = (property: FormProperty): void => {
+            const shown = property.display ?? property.value;
+            setAttributes(valueText, { title: shown ?? undefined });
+            if (shown === null) {
+                valueText.replaceChildren(el("em", {}, this.strings.severalValues));
+            } else {
+                say(valueText, shown);
             }
-            row.append(el("span", { class: "value", title: property.display ?? property.value ?? undefined }, property.display ?? property.value ?? el("em", {}, this.strings.severalValues)));
-            row.tabIndex = 0;
-            row.setAttribute("aria-describedby", "property-description");
-            return row;
+        };
+
+        if (kind === "read") {
+            let square: HTMLElement | undefined;
+            element.append(valueText);
+            element.tabIndex = 0;
+            element.setAttribute("aria-describedby", "property-description");
+            return {
+                element,
+                update: property => {
+                    mark(property);
+                    showValue(property);
+                    square?.remove();
+                    const color = property.editor === "color" ? property.value : null;
+                    square = color === null ? undefined : swatch(color, format(this.strings.colorOf, color));
+                    if (square) {
+                        element.insertBefore(square, valueText);
+                    }
+                },
+            };
         }
 
-        if (isFont) {
-            const shown = property.display ?? property.value;
-            const label = format(this.strings.changeFont, property.name);
+        const resetLabel = format(this.strings.reset, name);
+        const reset = el("button", { type: "button", class: "reset", "aria-label": resetLabel, title: resetLabel }, "↺");
+        reset.addEventListener("click", () => this.set(controls, name, null));
+        const showReset = (property: FormProperty): void => {
+            if (property.isDefault) {
+                reset.remove();
+            } else if (!element.contains(reset)) {
+                element.append(reset);
+            }
+        };
+
+        if (kind === "font") {
+            let font: FormFont | null = null;
+            const label = format(this.strings.changeFont, name);
             const more = el("button", { type: "button", class: "more", "aria-label": label, "aria-describedby": "property-description", title: label }, "…");
             more.addEventListener("click", async () => {
-                const font = await askFont(this.strings, property.name, property.font ?? null);
-                if (font) {
-                    this.set(controls, property.name, null, font);
+                const chosen = await askFont(this.strings, name, font);
+                if (chosen) {
+                    this.set(controls, name, null, chosen);
                 }
             });
-            row.append(el("span", { class: "value", title: shown ?? undefined }, shown ?? el("em", {}, this.strings.severalValues)), more);
-            this.addReset(row, controls, property);
-            return row;
+            element.append(valueText, more);
+            return {
+                element,
+                update: property => {
+                    mark(property);
+                    showValue(property);
+                    font = property.font ?? null;
+                    showReset(property);
+                },
+            };
         }
 
         const set = (value: string): void => {
-            if (!renames) {
-                this.set(controls, property.name, value);
+            if (kind !== "rename") {
+                this.set(controls, name, value);
             } else {
                 this.rename(controls[0] ?? null, value);
             }
         };
-        if (color !== null) {
-            const square = picker(color, format(this.strings.pickColor, property.name, color), () => (this.typing = square), chosen => this.done(square, set, chosen));
-            square.disabled = this.held;
-            square.setAttribute("aria-describedby", "property-description");
-            row.append(square);
-        }
-        const field = this.field(property, set);
-        const input = field instanceof ComboBox ? field.input : field;
-        input.setAttribute("aria-label", property.name);
-        input.setAttribute("aria-describedby", "property-description");
-        row.append(field instanceof ComboBox ? field.element : field);
-        if (!renames) {
-            this.addReset(row, controls, property);
-        }
-        return row;
-    }
-
-    private addReset(row: HTMLElement, controls: readonly ControlId[], property: FormProperty): void {
-        if (!property.isDefault) {
-            const label = format(this.strings.reset, property.name);
-            const reset = el("button", { type: "button", class: "reset", "aria-label": label, title: label }, "↺");
-            reset.addEventListener("click", () => this.set(controls, property.name, null));
-            row.append(reset);
-        }
+        const field = this.field(kind === "rename" ? "text" : kind, name, set);
+        field.input.setAttribute("aria-label", name);
+        field.input.setAttribute("aria-describedby", "property-description");
+        element.append(field.element);
+        let square: HTMLInputElement | undefined;
+        return {
+            element,
+            update: property => {
+                mark(property);
+                const color = property.editor === "color" ? property.value : null;
+                if (color === null) {
+                    square?.remove();
+                    square = undefined;
+                } else {
+                    const label = format(this.strings.pickColor, name, color);
+                    if (square) {
+                        showColor(square, color, label);
+                    } else {
+                        const made: HTMLInputElement = picker(color, label, () => (this.typing = made), chosen => this.done(made, set, chosen));
+                        made.setAttribute("aria-describedby", "property-description");
+                        element.insertBefore(square = made, field.element);
+                    }
+                    square.disabled = this.held;
+                }
+                field.show(property);
+                if (kind !== "rename") {
+                    showReset(property);
+                }
+            },
+        };
     }
 
     // a list or a picker is closed, with a value to set or not; a field that is no longer the user's, as another control was selected meanwhile, sets nothing.
@@ -231,37 +317,55 @@ export class PropertyList {
         }
     }
 
-    private field(property: FormProperty, set: (value: string) => void): HTMLInputElement | HTMLSelectElement | ComboBox {
-        const { choices, editor, value } = property;
-        if ((editor === "choice" || editor === "yesNo") && choices.length > 0) {
-            const select = el("select", {}, ...choices.map(choice => new Option(choice.label, choice.value)));
-            // a value the platform doesn't list, as one written by hand, shows as it is, and several values as none.
-            if (value !== null && !choices.some(choice => choice.value === value)) {
-                select.prepend(new Option(value, value));
-            }
-            if (value === null) {
-                select.selectedIndex = -1;
-            } else {
-                select.value = value;
-            }
+    // the editor of a row's value: what takes the keyboard, what stands in the row, and what puts a property's value into it.
+    private field(kind: "text" | "select" | "combo", name: string, set: (value: string) => void):
+        { input: HTMLElement; element: HTMLElement; show(property: FormProperty): void } {
+        if (kind === "select") {
+            const select = el("select");
+            let listed: string | undefined;
             select.addEventListener("change", () => set(select.value));
-            return select;
+            return {
+                input: select,
+                element: select,
+                show: ({ choices, value }) => {
+                    // a value the platform doesn't list, as one written by hand, shows as it is, and several values as none.
+                    const all = value !== null && !choices.some(choice => choice.value === value) ? [{ value, label: value }, ...choices] : choices;
+                    const next = JSON.stringify(all.map(choice => [choice.value, choice.label]));
+                    if (next !== listed) {
+                        listed = next;
+                        select.replaceChildren(...all.map(choice => new Option(choice.label, choice.value)));
+                    }
+                    if (value === null) {
+                        select.selectedIndex = -1;
+                    } else {
+                        select.value = value;
+                    }
+                },
+            };
         }
 
-        const text = property.display ?? value ?? "";
-        const combo = choices.length === 0 ? undefined : new ComboBox(choices, value, text, `choices-${property.name}`, format(this.strings.choicesOf, property.name), {
+        const combo: ComboBox | undefined = kind !== "combo" ? undefined : new ComboBox(`choices-${name}`, format(this.strings.choicesOf, name), {
             began: () => (this.typing = combo!.input),
             done: chosen => this.done(combo!.input, set, chosen),
         });
         const input = combo?.input ?? el("input", { type: "text", spellcheck: "false" });
-        setAttributes(input, { inputmode: editor === "number" ? "decimal" : undefined, placeholder: value === null ? this.strings.severalValues : undefined });
-        input.readOnly = this.held;
-        if (combo) {
-            return combo;
+        if (!combo) {
+            input.addEventListener("change", () => set(input.value));
         }
-        input.value = text;
-        input.addEventListener("change", () => set(input.value));
-        return input;
+        return {
+            input,
+            element: combo?.element ?? input,
+            show: ({ choices, editor, value, display }) => {
+                const text = display ?? value ?? "";
+                setAttributes(input, { inputmode: editor === "number" ? "decimal" : undefined, placeholder: value === null ? this.strings.severalValues : undefined });
+                input.readOnly = this.held;
+                if (combo) {
+                    combo.update(choices, value, text);
+                } else if (input.value !== text) {
+                    input.value = text;
+                }
+            },
+        };
     }
 
     private describe(target: EventTarget | null): void {

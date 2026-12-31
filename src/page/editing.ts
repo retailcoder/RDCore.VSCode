@@ -3,6 +3,7 @@
 import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type Panels, type ToolboxClass, keyOf } from "../designer";
 import { BarIcons } from "./barIcons";
 import { el, icon, setAttributes } from "./dom";
+import { Kept, keep } from "./keep";
 import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
 
@@ -34,6 +35,8 @@ export class Editing {
     private stepped: readonly Move[] | undefined;
 
     private readonly tools = el("div", { class: "tools" });
+    private readonly keptTools = new Kept<HTMLButtonElement>();
+    private readonly keptGroups = new Kept<HTMLElement>();
     readonly toolbox: HTMLElement;
     private readonly toolbar: HTMLElement;
     private readonly deleteButton: HTMLButtonElement;
@@ -112,8 +115,11 @@ export class Editing {
         this.canCode = canCode;
         this.tabButton.hidden = !canCode;
         if (canEdit) {
-            document.body.prepend(this.toolbar);
-            this.page.body.prepend(this.toolbox, this.page.toolboxBorder.element);
+            // put in once: taken out and put back, what the user is pressing there would lose its click.
+            if (!document.body.contains(this.toolbar)) {
+                document.body.prepend(this.toolbar);
+                this.page.body.prepend(this.toolbox, this.page.toolboxBorder.element);
+            }
         } else {
             this.cancel();
             this.toolbar.remove();
@@ -138,9 +144,18 @@ export class Editing {
     }
 
     showToolbox(classes: readonly ToolboxClass[]): void {
-        this.arm(undefined);
-        this.tools.replaceChildren(...[...Map.groupBy(classes, tool => tool.group)].map(([group, tools]) =>
-            this.page.folds.group("toolbox", group, tools.map(tool => this.tool(tool)))));
+        const take = this.keptTools.draw();
+        const group = this.keptGroups.draw();
+        keep(this.tools, [...Map.groupBy(classes, tool => tool.group)].map(([name, tools]) => {
+            const made = group(name, () => this.page.folds.group("toolbox", name, []));
+            // a tool that is the same in all it says stays; another is made again.
+            keep(made.querySelector(".content")!, tools.map(tool => take(JSON.stringify(tool), () => this.tool(tool))));
+            return made;
+        }));
+        // a chosen tool stays chosen for as long as it is there.
+        if (this.armed && !classes.some(tool => JSON.stringify(tool) === JSON.stringify(this.armed))) {
+            this.arm(undefined);
+        }
     }
 
     // a button of the bar: square, its icon alone. Its name is its tooltip, which shows while it is disabled too.
@@ -151,7 +166,7 @@ export class Editing {
     }
 
     // a tool is dragged onto the form, or chosen and then drawn on it; with the keyboard, or a double-click, its control goes on the form at once.
-    private tool(tool: ToolboxClass): HTMLElement {
+    private tool(tool: ToolboxClass): HTMLButtonElement {
         // a narrow toolbox shows the icon only, and the name of a tool that has none. The platform's text is only ever an attribute.
         const button = el("button", { type: "button", class: tool.icon ? "tool" : "tool plain", "aria-pressed": "false", "aria-label": tool.label, title: `${tool.label}\n${this.page.strings.toolHint}` },
             icon(tool.icon), el("span", {}, tool.label));

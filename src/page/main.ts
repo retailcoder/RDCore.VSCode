@@ -1,12 +1,13 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
+import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type TextPosition, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
 import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
 import { GridDots } from "./grid";
 import { EventList } from "./events";
+import { Kept, keep, say } from "./keep";
 import { ancestorsOf, byKey, withMoves } from "./layout";
 import { NamesFrom, PropertiesLimits, ToolboxLimits, fit } from "./panels";
 import { PropertyList } from "./properties";
@@ -74,6 +75,8 @@ export class Page {
     private refusal: string | undefined;
 
     private readonly boxes = new Map<string, HTMLElement>();
+    private readonly keptErrors = new Kept<{ readonly item: HTMLElement; at: TextPosition }>();
+    private readonly keptOptions = new Kept<HTMLOptionElement>();
     private readonly problem = el("div", { class: "problem", role: "status" }, strings.drawing);
     private readonly errors = el("ul", { class: "errors", "aria-label": strings.errors });
     // the form's rename on its way, whose page takes no typing, and where a page opened by one goes on: on a property, or null for the drawing.
@@ -406,10 +409,17 @@ export class Page {
     private show(result: ShowResult): void {
         this.pictureProblem = result.problem;
         this.say(result.problem);
-        this.errors.replaceChildren(...result.errors.map(({ range, message }) => {
-            const button = el("button", { type: "button", class: "link" }, format(strings.errorAt, range.start.line + 1, message));
-            button.addEventListener("click", () => this.post({ type: "openText", at: range.start }));
-            return el("li", {}, button);
+        const take = this.keptErrors.draw();
+        keep(this.errors, result.errors.map(({ range, message }) => {
+            const text = format(strings.errorAt, range.start.line + 1, message);
+            const error = take(text, () => {
+                const button = el("button", { type: "button", class: "link" }, text);
+                const made = { item: el("li", {}, button), at: range.start };
+                button.addEventListener("click", () => this.post({ type: "openText", at: made.at }));
+                return made;
+            });
+            error.at = range.start;
+            return error.item;
         }));
         this.errors.hidden = result.errors.length === 0;
 
@@ -495,7 +505,14 @@ export class Page {
             const turn = this.tabOrder && this.canCode ? tabNumber(control) : undefined;
             const name = this.nameOf(control);
             setAttributes(box, { "aria-label": turn === undefined ? name : `${name}, ${format(strings.tabStop, turn)}`, title: name });
-            box.replaceChildren(...(turn === undefined ? [] : [el("span", { class: "tab-index", "aria-hidden": "true" }, String(turn))]));
+            const badge = box.querySelector(".tab-index");
+            if (turn === undefined) {
+                badge?.remove();
+            } else if (badge) {
+                say(badge, String(turn));
+            } else {
+                box.append(el("span", { class: "tab-index", "aria-hidden": "true" }, String(turn)));
+            }
             box.classList.toggle("stand-in", control.standIn !== null);
             setBox(box, control.bounds);
             box.classList.toggle("thin", Math.min(control.bounds.width, control.bounds.height) < 8);
@@ -507,13 +524,20 @@ export class Page {
         this.markContext();
     }
 
+    // an option that stays keeps its element, so that the list the user has open stays as it is.
     private drawList(): void {
-        this.controlList.replaceChildren(new Option(strings.form, ""), ...this.controls.map(control => {
-            const key = keyOf(control.control);
+        const take = this.keptOptions.draw();
+        const option = (key: string, name: string): HTMLOptionElement => {
+            const made = take(key, () => new Option(name, key));
+            say(made, name);
+            return made;
+        };
+        const options = [option("", strings.form), ...this.controls.map(control => {
             const depth = ancestorsOf(control, this.all).length;
             const name = `${"\u00a0\u00a0".repeat(depth)}${titleOf(control)} (${control.className})`;
-            return new Option(control.isShown ? name : format(strings.notShown, name), key);
-        }));
+            return option(keyOf(control.control), control.isShown ? name : format(strings.notShown, name));
+        })];
+        keep(this.controlList, this.selection.length > 1 ? [...options, this.several] : options);
     }
 
     drawSelection(): void {
@@ -527,12 +551,14 @@ export class Page {
         // one stop of the Tab key on the form: the last chosen control, or the form when that control isn't there.
         this.surface.tabIndex = last !== undefined && this.boxes.has(last) ? -1 : 0;
         this.surface.classList.toggle("selected", this.selection.length === 0);
-        this.several.remove();
         if (this.selection.length > 1) {
-            this.several.textContent = format(strings.severalControls, this.selection.length);
-            this.controlList.append(this.several);
+            say(this.several, format(strings.severalControls, this.selection.length));
+            if (this.several.parentElement !== this.controlList) {
+                this.controlList.append(this.several);
+            }
             this.controlList.selectedIndex = this.controlList.options.length - 1;
         } else {
+            this.several.remove();
             this.controlList.value = last ?? "";
         }
 
@@ -544,7 +570,12 @@ export class Page {
         const control = this.withPages();
         this.pageRow.hidden = !control;
         if (control) {
-            this.pageList.replaceChildren(...control.pages.map(page => new Option(page)));
+            const options = [...this.pageList.options];
+            keep(this.pageList, control.pages.map((page, at) => {
+                const option = options[at] ?? new Option(page);
+                say(option, page);
+                return option;
+            }));
             this.pageList.selectedIndex = control.selectedPage ?? -1;
         }
     }

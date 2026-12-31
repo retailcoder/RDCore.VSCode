@@ -21,13 +21,15 @@ export class ComboBox {
     private isOpen = false;
     private isTyped = false;
 
-    /** `value` is nothing when the controls differ; `text` is what the field shows of it. */
-    constructor(private readonly choices: readonly PropertyChoice[], private value: string | null, private text: string, id: string, showLabel: string,
-        private readonly events: ComboBoxEvents) {
+    private choices: readonly PropertyChoice[] = [];
+    // nothing when the controls differ; `text` is what the field shows of it.
+    private value: string | null = null;
+    private text = "";
+
+    constructor(id: string, showLabel: string, private readonly events: ComboBoxEvents) {
         this.list = el("ul", { class: "choices", id, role: "listbox", "aria-label": showLabel });
         this.list.hidden = true;
         this.input = el("input", { type: "text", spellcheck: "false", autocomplete: "off", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": id });
-        this.input.value = text;
         const arrow = el("button", { type: "button", class: "arrow", tabindex: -1, "aria-label": showLabel, title: showLabel }, "▾");
         this.element = el("div", { class: "combo" }, this.input, arrow, this.list);
 
@@ -55,6 +57,16 @@ export class ComboBox {
                 this.take(this.listed[Number(option.dataset.index)].value);
             }
         });
+    }
+
+    /** Shows a value and its choices, as the platform has them now: not while the user's list is open, or what they typed isn't sent. */
+    update(choices: readonly PropertyChoice[], value: string | null, text: string): void {
+        this.choices = choices;
+        this.value = value;
+        this.text = text;
+        if (this.input.value !== text) {
+            this.input.value = text;
+        }
     }
 
     private open(): void {
