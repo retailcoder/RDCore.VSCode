@@ -142,6 +142,18 @@ test("a rename that VS Code refuses because the user typed in the text leaves th
     assert.deepEqual([selected(designer.page), designer.page.field("Name").value, designer.unknown], [["cmdOK"], "cmdOK", []]);
 });
 
+test("a rename the user gives up at the platform's question leaves the Name line, and the control, the name there is", async () => {
+    const designer = await open();
+    designer.giveUpRenames();
+    designer.page.fill("Name", "cmdSave");
+    designer.page.key("Enter");
+    await designer.settle();
+
+    assert.equal(designer.page.field("Name").value, "cmdOK");
+    assert.ok(designer.control("cmdOK"));
+    sameEverywhere(designer, "cmdOK");
+});
+
 test("a control renamed twice before the first answer has the last name, also when that is its first one", async () => {
     for (const second of ["cmdLast", "cmdOK"]) {
         const designer = await open();
@@ -286,6 +298,20 @@ test("the form renamed, and the caption typed before its files have their new na
     await designer.settle();
     assert.equal(designer.control("cmdOK").caption, "Go");
     assert.equal(page.field("Caption").value, "Go");
+});
+
+test("the designer comes back in place of the text VS Code shows of a renamed form, or of one in a renamed folder", async () => {
+    for (const [shown, from, to] of [["/lab/Order.xaml", "/lab/Main.xaml", "/lab/Order.xaml"], ["/shop/Main.xaml", "/lab", "/shop"]]) {
+        const designer = await open(null);
+        assert.deepEqual(await designer.closeAndRename(shown, ["/lab/Other.bas", "/lab/More.bas"], [from, to]), [["reopenActiveEditorWith", "rdcore.formDesigner"]]);
+    }
+});
+
+test("no designer is opened for another file's rename, or while another tab is shown", async () => {
+    for (const [shown, from, to] of [["/lab/Main.xaml", "/lab/Other.bas", "/lab/More.bas"], [null, "/lab/Main.xaml", "/lab/Order.xaml"], ["/lab/Other.bas", "/lab/Main.xaml", "/lab/Order.xaml"]]) {
+        const designer = await open(null);
+        assert.deepEqual(await designer.closeAndRename(shown, [from, to]), []);
+    }
 });
 
 test("an Undo of a rename, and its Redo, keep the control selected, and what is under way goes to the name there is", async () => {

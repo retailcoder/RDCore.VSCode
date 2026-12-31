@@ -41,6 +41,10 @@ export const button = (name, top, more = {}) => ({ name, index: null, parent: nu
 /** An editor with the designer open on a form of some controls, shown and with nothing selected. */
 export async function openDesigner(controls) {
     const changed = new Signal();
+    const renamedFiles = new Signal();
+    const closed = new Signal();
+    const commands = [];
+    const activeTabGroup = { activeTab: undefined };
     const documents = new Map();
     const document = (path, text) => {
         const made = { uri: new Uri(path), version: 1, text, getText: () => made.text };
@@ -66,13 +70,18 @@ export async function openDesigner(controls) {
             }
         },
         TextEdit: { replace: (_, newText) => newText },
-        TabInputText: class {}, TabInputCustom: class {},
+        TabInputText: class {
+            constructor(uri) {
+                this.uri = uri;
+            }
+        },
+        TabInputCustom: class {},
         TextEditorSelectionChangeKind: {},
         l10n: { t: (text, ...values) => text.replace(/\{(\d)\}/g, (_, at) => values[at]) },
         env: { language: "en" },
-        commands: { registerCommand: never, executeCommand: async () => {} },
+        commands: { registerCommand: never, executeCommand: async (...command) => void commands.push(command) },
         window: {
-            tabGroups: { all: [], onDidChangeTabs: never }, visibleTextEditors: [], onDidChangeTextEditorSelection: never,
+            tabGroups: { all: [], activeTabGroup, onDidChangeTabs: never }, visibleTextEditors: [], onDidChangeTextEditorSelection: never,
             registerCustomEditorProvider: (_, given) => ((provider = given), nothing),
             createInputBox() {
                 const [accepted, hidden, valueChanged] = [new Signal(), new Signal(), new Signal()];
@@ -91,7 +100,7 @@ export async function openDesigner(controls) {
             },
             fs: { stat: async () => ({}) },
             openTextDocument: async uri => documents.get(uri.toString()),
-            onDidChangeTextDocument: changed.event, onDidCreateFiles: never, onDidDeleteFiles: never, onDidRenameFiles: never,
+            onDidChangeTextDocument: changed.event, onDidCreateFiles: never, onDidDeleteFiles: never, onDidRenameFiles: renamedFiles.event,
             createFileSystemWatcher: () => ({ onDidCreate: never, onDidChange: never, onDidDelete: never, ...nothing }),
             applyEdit: async ({ uri, edits }) => (setText(documents.get(uri.toString()), edits.at(-1)), true),
         },
@@ -165,6 +174,9 @@ export async function openDesigner(controls) {
             return { edits: [{ range: { start: {}, end: {} }, newText: JSON.stringify(form) }], select, problem: null };
         },
         rename(form, { uri, control, newName }) {
+            if (givesUp) {
+                return { edit: null, select: null, problem: null };
+            }
             if (form.controls.some(({ name }) => name === newName)) {
                 return { edit: null, select: null, problem: `${newName} is taken.` };
             }
@@ -189,6 +201,7 @@ export async function openDesigner(controls) {
 
     const asked = [];
     let refused;
+    let givesUp = false;
     const platform = {
         version: () => 3, onDidChange: never, uriOf: Uri.parse, log() {},
         async request(method, params) {
@@ -247,7 +260,7 @@ export async function openDesigner(controls) {
         const early = [];
         let page;
         provider.resolveCustomTextEditor(main, {
-            active: true, onDidDispose: never,
+            active: true, onDidDispose: closed.event,
             webview: {
                 asWebviewUri: uri => uri, onDidReceiveMessage: received.event,
                 postMessage: async message => page.send(JSON.parse(JSON.stringify(message))),
@@ -287,6 +300,16 @@ export async function openDesigner(controls) {
         },
         /** The platform fails at a request, or VS Code refuses an edit of several files. */
         fail: method => refusals.set(method, new Error("gone")),
+        /** VS Code closes the designer, shows a file as text in its place, or another tab for null, and tells of files renamed, by their paths. */
+        async closeAndRename(shown, ...files) {
+            closed.fire();
+            activeTabGroup.activeTab = { input: shown && new vscode.TabInputText(new Uri(shown)) };
+            renamedFiles.fire({ files: files.map(([from, to]) => ({ oldUri: new Uri(from), newUri: new Uri(to) })) });
+            await settle();
+            return commands.filter(([command]) => command === "reopenActiveEditorWith");
+        },
+        /** The user closes the platform's question about a rename with no answer. */
+        giveUpRenames: () => (givesUp = true),
         refuseEdits: (typed = () => {}) => (refused = typed),
         /** The user types in the form's text, beside the designer. */
         type: change => setText(main, JSON.stringify(change(form()))),

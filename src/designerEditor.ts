@@ -67,6 +67,7 @@ export interface DesignerPlatform {
 export function registerDesigner(context: vscode.ExtensionContext, platform: DesignerPlatform): void {
     const forms = new FormFiles();
     const designers = new Set<Designer>();
+    const renamed = new RenamedForms();
     const offerNewForm = () => void vscode.commands.executeCommand("setContext", NewFormContext, canCodeOn(platform));
     offerNewForm();
     context.subscriptions.push(
@@ -77,9 +78,13 @@ export function registerDesigner(context: vscode.ExtensionContext, platform: Des
             resolveCustomTextEditor: (document, panel) => {
                 const designer = new Designer(context.extensionUri, context.globalState, document, panel, platform);
                 designers.add(designer);
-                panel.onDidDispose(() => designers.delete(designer));
+                panel.onDidDispose(() => {
+                    designers.delete(designer);
+                    renamed.closed(document.uri);
+                });
             },
         }, { supportsMultipleEditorsPerDocument: true }),
+        vscode.workspace.onDidRenameFiles(({ files }) => void renamed.reopen(files)),
         // the designer's context menu (package.json, webview/context).
         vscode.commands.registerCommand("rdcore.designer.renameControl", () => [...designers].find(designer => designer.active)?.askRename()),
         vscode.commands.registerCommand("rdcore.openFormDesigner", (uri?: vscode.Uri) => openDesigner(uri)),
@@ -232,6 +237,37 @@ class FormFiles implements vscode.Disposable {
             this.known.clear();
             found.forEach(uri => this.known.add(uri));
             await vscode.commands.executeCommand("setContext", FormFilesContext, [...found]);
+        }
+    }
+}
+
+// how long before VS Code tells of a rename it may have closed the designers of the files, in milliseconds.
+const ClosedByRename = 2000;
+
+// the designers VS Code closes because their file is renamed: it opens the file again in its default editor, which is the text for a .xaml, and only then
+// tells of the rename. In the active editor, the designer takes that text's place, by the command VS Code has for its own "Reopen Editor With...": no
+// other one replaces an editor whose file has changes, as after an Undo of the rename, without asking to save it. Any other keeps the text.
+class RenamedForms {
+    private readonly closedAt = new Map<string, number>();
+
+    closed(uri: vscode.Uri): void {
+        this.closedAt.set(uri.toString(), Date.now());
+    }
+
+    async reopen(files: readonly { readonly oldUri: vscode.Uri; readonly newUri: vscode.Uri }[]): Promise<void> {
+        const now = Date.now();
+        const recent = [...this.closedAt].filter(([, at]) => now - at < ClosedByRename).map(([uri]) => uri);
+        this.closedAt.clear();
+        for (const uri of recent) {
+            const file = files.find(({ oldUri }) => uri === oldUri.toString() || uri.startsWith(`${oldUri.toString()}/`));
+            if (!file) {
+                continue;
+            }
+            const newUri = file.newUri.toString() + uri.slice(file.oldUri.toString().length);
+            const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+            if (active instanceof vscode.TabInputText && active.uri.toString() === newUri) {
+                await vscode.commands.executeCommand("reopenActiveEditorWith", ViewType);
+            }
         }
     }
 }
@@ -543,9 +579,11 @@ class Designer {
 
     // a rename typed on the properties' Name line: the page is answered as for an edit.
     private async renameInList(id: number, control: ControlId | null, newName: string): Promise<void> {
+        const before = this.version;
         const problem = await this.rename(control, newName);
         this.post({ type: "edited", id, version: this.version, select: [], problem });
-        if (problem) {
+        // the line goes back to the name there is, also when the user gave the rename up at a question of the platform's.
+        if (problem || this.version === before) {
             this.describing.ask();
         }
     }
