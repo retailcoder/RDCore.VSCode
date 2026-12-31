@@ -61,6 +61,9 @@ test("pasted text is rows and fields as a worksheet copies them, and a last line
         ["a\r\nb\r\n", [["a"], ["b"]]],
         ["a\rb", [["a"], ["b"]]],
         ["a\n\nb", [["a"], [""], ["b"]]],
+        ["a\nb\n\n\n", [["a"], ["b"]]],
+        ["a\n\t\n", [["a"]]],
+        ["\r\n\r\n", []],
         ["a\t1\nb\t\n", [["a", "1"], ["b", ""]]],
         ["\t1", [["", "1"]]],
         ["\"two\nlines\"\t1\r\n\"say \"\"a\"\"\nb\"\r\n", [["two\nlines", "1"], ["say \"a\"\nb"]]],
@@ -304,6 +307,27 @@ test("ten pasted lines are ten items after the current one, and a worksheet's tw
     assert.deepEqual(items[10].values, { Text: "t9", Value: "9" });
 });
 
+test("a paste in another column than Text fills it downwards, with those to its right, and past the last item makes new ones", () => {
+    const page = dialogOn();
+    page.click(field(page, 1, 1));
+    page.paste("10\tpine\r\n\r\n30\r\n40\tfir\r\n\r\n\r\n");
+    assert.deepEqual([values(page), values(page, 1), values(page, 2)], [["Oak", "Pine", "Elm↵wych", "", "", ""], ["012", "10", "", "30", "40", ""], ["oak", "pine", "", "", "fir", ""]]);
+    is(focused(page), field(page, 4, 1));
+    // lines that are all empty add nothing and clear nothing.
+    page.paste("\r\n\r\n");
+    press(page, "ok");
+    const { items } = edits(page)[0].action;
+    assert.deepEqual(froms(items), [0, 1, 2, null, null]);
+    assert.deepEqual(items[2].values, { Text: "Elm\r\nwych", Value: null, Name: null, Tag: null });
+    assert.deepEqual(items[4].values, { Value: "40", Name: "fir" });
+});
+
+test("a paste in Text makes new items after the current one, an empty line in the middle an empty one", () => {
+    const page = dialogOn();
+    page.paste("Ash\n\nYew\n\n\n");
+    assert.deepEqual(values(page), ["Oak", "Ash", "", "Yew", "Pine", "Elm↵wych", ""]);
+});
+
 test("a single value pasted goes into the field where the selection is, a line break of its own staying one", () => {
     const page = dialogOn();
     fill(page, 0, 2, "ab");
@@ -349,6 +373,23 @@ async function typedBeside(designer, change) {
     designer.type(form => (change(form), form));
     await designer.settle();
 }
+
+test("while the answer of OK is waited for, neither Escape nor Cancel closes the dialog, wherever the keyboard is", () => {
+    const page = dialogOn();
+    fill(page, 0, 0, "Ash");
+    press(page, "ok");
+    page.key("Escape");
+    page.key("Escape");
+    page.document.activeElement = page.document.body;
+    page.key("Escape");
+    page.key("Escape");
+    press(page, "cancel");
+    assert.ok(dialog(page)?.open);
+    page.send({ type: "edited", id: edits(page)[0].id, version: 1, select: [], problem: "No." });
+    assert.equal(field(page, 0).value, "Ash");
+    page.key("Escape");
+    is(dialog(page), null);
+});
 
 /** The designer on a form with a list, and its dialog open. */
 async function editing(items = [{ Text: "Oak", Name: "oak" }, { Text: "Pine" }]) {
@@ -425,4 +466,41 @@ test("a text that changes while the items are read again sends nothing", async (
     await designer.release("properties");
     assert.match(dialog(designer.page).querySelector(".refusal").textContent, /changing at the same time/);
     assert.deepEqual(designer.sent(), []);
+});
+
+test("a designer hidden and shown opens the dialog again, with what was typed, on the same cell, and OK goes on", async () => {
+    const designer = await editing();
+    fill(designer.page, 0, 0, "Ash");
+    fill(designer.page, 2, 0, "Elm");
+    designer.page.click(field(designer.page, 1, 2));
+    const title = dialog(designer.page).getAttribute("aria-label");
+    const page = await designer.makeAgain();
+    assert.equal(dialog(page).getAttribute("aria-label"), title);
+    assert.deepEqual(values(page), ["Ash", "Pine", "Elm", ""]);
+    is(focused(page), field(page, 1, 2));
+    press(page, "ok");
+    await designer.settle();
+    is(dialog(page), null);
+    assert.deepEqual(designer.control("cboTree").items.map(one => one.Text), ["Ash", "Pine", "Elm"]);
+    await closed();
+    is(focused(page), more(page));
+    // what is closed stays closed.
+    is(dialog(await designer.makeAgain()), null);
+});
+
+test("a dialog opened again still says why it was refused, and that the items changed in the text while it was hidden", async () => {
+    const designer = await editing();
+    fill(designer.page, 1, 2, "OAK");
+    await designer.ok();
+    let page = await designer.makeAgain();
+    const refusal = () => dialog(page).querySelector(".refusal");
+    assert.deepEqual([refusal().textContent, refusal().hidden], ["Two items have the same name.", false]);
+    assert.ok(!command(page, "copyRows").hidden);
+    await typedBeside(designer, form => form.controls[0].items.reverse());
+    page = await designer.makeAgain();
+    press(page, "ok");
+    await designer.settle();
+    assert.match(refusal().textContent, /items changed/);
+    assert.equal(field(page, 1, 2).value, "OAK");
+    assert.deepEqual(designer.control("cboTree").items.map(one => one.Text), ["Pine", "Oak"]);
 });

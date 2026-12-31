@@ -122,7 +122,8 @@ dialog.items { width: min(680px, 92vw); max-height: 90vh; }
 dialog.items h2 { margin: 0 0 8px; font-size: inherit; }
 dialog.items p { margin: 6px 0; }
 dialog.items .commands { margin-bottom: 6px; }
-dialog.items .scroll { max-height: min(24em, 55vh); overflow: auto; border: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+/* a field gone to is scrolled clear of the headers, which stay over the rows: their line, their padding and their border. */
+dialog.items .scroll { scroll-padding-top: calc(1lh + 7px); max-height: min(24em, 55vh); overflow: auto; border: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
 dialog.items table { width: 100%; border-spacing: 0; table-layout: fixed; }
 dialog.items :is(th, td) { padding: 0; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); border-inline-end: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
 dialog.items thead th { position: sticky; top: 0; z-index: 1; padding: 3px 6px; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; background: var(--vscode-sideBarSectionHeader-background, var(--vscode-editorWidget-background, var(--vscode-editor-background))); }

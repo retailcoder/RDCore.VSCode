@@ -5,6 +5,7 @@ import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
+import { type ItemsSoFar, askItems, newDialog } from "./itemsDialog";
 import { GridDots } from "./grid";
 import { EventList } from "./events";
 import { Kept, keep, say } from "./keep";
@@ -19,6 +20,9 @@ declare function acquireVsCodeApi(): { postMessage(message: FromPage): void; get
 const editor = acquireVsCodeApi();
 const strings = JSON.parse(document.getElementById("strings")!.textContent!) as PageStrings;
 
+/** The items dialog that is open: whose items it has, and how far the user is with it. */
+type OpenItems = ItemsSoFar & { readonly controls: readonly ControlId[]; readonly property: string };
+
 /** The page, and what it shows. */
 export class Page {
     readonly strings = strings;
@@ -30,10 +34,11 @@ export class Page {
     readonly folds = new Folds((group, folded) => this.post({ type: "fold", group, folded }));
     readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
     readonly properties = new PropertyList(strings, (controls, property, value, font) => this.edit({ kind: "set", controls, property, value, font }),
-        (control, newName) => this.rename(control, newName), this.folds, {
-            nameOf: controls => (controls.length === 1 ? titleOf(this.all.get(keyOf(controls[0]))!) : format(strings.severalControls, controls.length)),
-            set: (controls, property, was, items, answered) => this.edit({ kind: "set", controls, property, value: null, items }, { was, answered }),
+        (control, newName) => this.rename(control, newName), this.folds, (controls, property, was) => {
+            const name = controls.length === 1 ? titleOf(this.all.get(keyOf(controls[0]))!) : format(strings.severalControls, controls.length);
+            return this.editItems({ controls, property, ...newDialog(format(strings.itemsOf, property, name), was) });
         });
+    private openItems: OpenItems | undefined;
     readonly toolboxBorder = new Border(strings.toolboxWidth, "toolbox", ToolboxLimits, 1, width => this.widen("toolbox", width), () => this.keepWidth("toolbox"));
     private readonly sideBorder = new Border(strings.propertiesWidth, "side", PropertiesLimits, -1, width => this.widen("properties", width), () => this.keepWidth("properties"));
     private readonly tabs = new Tabs<PanelTab>(strings.properties, {
@@ -121,7 +126,8 @@ export class Page {
             }
         });
 
-        const state = editor.getState() as { selection?: string[]; tabOrder?: boolean } | undefined;
+        const state = editor.getState() as { selection?: string[]; tabOrder?: boolean; items?: OpenItems } | undefined;
+        this.openItems = state?.items;
         this.selection = state?.selection ?? [];
         this.tabOrder = state?.tabOrder ?? false;
         this.editing = new Editing(this);
@@ -216,7 +222,26 @@ export class Page {
     // what VS Code gives the page back when it makes it again.
     private keep(): void {
         const selection = this.selection.map(key => (this.all.has(key) ? titleOf(this.all.get(key)!) : key));
-        editor.setState({ selection, tabOrder: this.tabOrder });
+        editor.setState({ selection, tabOrder: this.tabOrder, items: this.openItems });
+    }
+
+    // the dialog of a collection's items, as far as the user is with it.
+    private editItems(open: OpenItems): Promise<void> {
+        const { controls, property, was } = open;
+        return askItems(this.strings, open,
+            (items, answered) => this.edit({ kind: "set", controls, property, value: null, items }, { was, answered }),
+            now => {
+                this.openItems = now && { controls, property, ...now };
+                this.keep();
+            });
+    }
+
+    /** Opens again the dialog that was open in the page before this one; closing it takes the user to its property. */
+    reopen(): void {
+        const open = this.openItems;
+        if (open) {
+            void this.editItems(open).then(() => this.resume(open.property));
+        }
     }
 
     showTabOrder(on: boolean): void {
@@ -706,3 +731,4 @@ window.addEventListener("resize", () => {
     }
 });
 page.post({ type: "ready", scale });
+page.reopen();

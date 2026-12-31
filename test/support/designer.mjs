@@ -314,10 +314,10 @@ export async function openDesigner(controls) {
             early.forEach(message => received.fire(message));
             return made;
         };
-        return { page: load(state), load };
+        return { page: load(state), load, shown: () => page };
     }
 
-    const { page, load } = openPage();
+    const { page, load, shown } = openPage();
     await settle();
     const texts = [];
     const form = () => JSON.parse([...documents.values()].find(({ uri }) => uri.path.endsWith(".xaml")).text);
@@ -379,7 +379,8 @@ export async function openDesigner(controls) {
         openAnother: path => openPage(undefined, path && documents.get(`file://${path}`)).page,
         /** VS Code makes the page again after it hid it, with the state it kept. */
         async makeAgain() {
-            const made = load(page.state);
+            // the state of the page that was there last, which may itself be one made again.
+            const made = load(shown().state);
             await settle();
             return made;
         },

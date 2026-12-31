@@ -23,6 +23,10 @@ class Target {
         this.listeners.push({ type, listener, capture: options === true || options?.capture === true });
     }
 
+    removeEventListener(type, listener) {
+        this.listeners = this.listeners.filter(one => one.type !== type || one.listener !== listener);
+    }
+
     fire(type, init) {
         const event = new Event(type, init);
         event.target ??= this;
@@ -450,9 +454,13 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
             if (key === "Enter") {
                 at.commit?.();
             }
-            const dialog = key === "Escape" ? at.closest?.("dialog") : null;
-            if (dialog && !dialog.fire("cancel", { bubbles: false }).defaultPrevented) {
-                dialog.close();
+            // a modal dialog is asked to close wherever the keyboard is, and Chromium lets a page refuse that only once in a row.
+            const dialog = key === "Escape" ? one("dialog[open]") : null;
+            if (dialog) {
+                if (!dialog.fire("cancel", { bubbles: false }).defaultPrevented || dialog.refused) {
+                    dialog.close();
+                }
+                dialog.refused = true;
             }
         },
         keyUp: () => document.activeElement.fire("keyup"),

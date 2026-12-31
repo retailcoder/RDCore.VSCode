@@ -1,7 +1,7 @@
 // The dialog of a collection's items: a table drawn from the columns the platform lists, a row for each item and one under them that becomes an item when
 // something is typed in it. What the rows become is src/designerItems.ts; what the document becomes is the platform's to say.
 import type { DesignerItem, DesignerItems, PageStrings } from "../designer";
-import { copied, isEditable, moved, newItem, pasted, sameItems, shown, withCell, withPasted } from "../designerItems";
+import { copied, filledDown, isEditable, moved, newItem, pasted, sameItems, shown, withCell, withPasted } from "../designerItems";
 import { BarIcons } from "./barIcons";
 import { commandBar, commandButton } from "./commandBar";
 import { el, format } from "./dom";
@@ -9,18 +9,37 @@ import { el, format } from "./dom";
 /** Sends the items; `answered` hears the refusal, or nothing, and says whether the dialog was there to show it. */
 type Send = (items: readonly DesignerItem[], answered: (problem: string | null) => boolean) => void;
 
-/** Edits the items of a collection. Resolves when the dialog is closed, by Cancel or by an OK that the platform took. */
-export function askItems(strings: PageStrings, title: string, { columns, rows: read, note }: DesignerItems, send: Send): Promise<void> {
-    let items: readonly DesignerItem[] = read;
-    // the row the user is on, the one under the last item included, and the column.
-    let row = 0;
-    let column = Math.max(0, columns.findIndex(isEditable));
+/** How far the user is with a dialog: what a page that VS Code makes again opens it with. */
+export interface ItemsSoFar {
+    readonly title: string;
+    /** The items as the platform answered them when the dialog was first opened. */
+    readonly was: DesignerItems;
+    readonly rows: readonly DesignerItem[];
+    /** The row the user is on, the one under the last item included, and the column. */
+    readonly row: number;
+    readonly column: number;
+    /** The refusal that is shown, when one is. */
+    readonly problem?: string;
+}
+
+/** A dialog that nothing has been done in yet. */
+export const newDialog = (title: string, was: DesignerItems): ItemsSoFar => ({ title, was, rows: was.rows, row: 0, column: Math.max(0, was.columns.findIndex(isEditable)) });
+
+/**
+ * Edits the items of a collection; `remember` hears how far the user is, and nothing once the dialog is closed. Resolves when it is closed, by Cancel or by an OK
+ * that the platform took.
+ */
+export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, remember: (now: ItemsSoFar | undefined) => void): Promise<void> {
+    const { title, was } = from;
+    const { columns, rows: read, note } = was;
+    let items = from.rows;
+    let { row, column } = from;
     let busy = false;
     let isOpen = true;
 
     const body = el("tbody");
-    const problem = el("p", { class: "refusal", role: "alert" });
-    problem.hidden = true;
+    const problem = el("p", { class: "refusal", role: "alert" }, from.problem ?? "");
+    problem.hidden = from.problem === undefined;
     const button = (text: string, run: () => void, kind?: string): HTMLButtonElement => {
         const made = el("button", { type: "button", class: kind }, text);
         made.addEventListener("click", run);
@@ -33,7 +52,7 @@ export function askItems(strings: PageStrings, title: string, { columns, rows: r
     const cancel = button(strings.cancel, () => dialog.close());
     // after a refusal, what was typed can be taken elsewhere.
     const copy = button(strings.copyRows, () => void navigator.clipboard.writeText(copied(items, columns)));
-    copy.hidden = true;
+    copy.hidden = from.problem === undefined;
 
     const about = el("p", {}, note ?? "");
     about.hidden = !note;
@@ -86,7 +105,11 @@ export function askItems(strings: PageStrings, title: string, { columns, rows: r
 
     const draw = (): void => body.replaceChildren(...Array.from({ length: items.length + 1 }, (_, at) => line(at)));
 
+    const keep = (): void => remember({ title, was, rows: items, row, column, problem: problem.hidden ? undefined : problem.textContent! });
+
+    // what can be done where the user is, which is kept as they get there.
     const offer = (): void => {
+        keep();
         up.disabled = busy || row === 0 || row >= items.length;
         down.disabled = busy || row >= items.length - 1;
         remove.disabled = busy || row >= items.length;
@@ -113,6 +136,7 @@ export function askItems(strings: PageStrings, title: string, { columns, rows: r
             body.append(line(items.length));
             offer();
         }
+        keep();
     };
 
     // several rows or fields are the table's; a single field is the box's own.
@@ -123,8 +147,12 @@ export function askItems(strings: PageStrings, title: string, { columns, rows: r
         }
         event.preventDefault();
         const rows = pasted(text);
+        if (rows.length === 0) {
+            return;
+        }
         if (rows.length > 1 || rows[0].length > 1) {
-            const made = withPasted(items, at, columns, rows);
+            // in the first column the rows are new items; in another, they fill what is there.
+            const made = index === columns.findIndex(isEditable) ? withPasted(items, at, columns, rows) : filledDown(items, at, columns, index, rows, read);
             items = made.items;
             draw();
             go(made.last);
@@ -139,6 +167,7 @@ export function askItems(strings: PageStrings, title: string, { columns, rows: r
             items = items.map((item, other) => (other === at ? { ...item, values: { ...item.values, [columns[index].name]: whole.replaceAll("↵", "\n") } } : item));
         }
         input.value = whole;
+        keep();
         input.setSelectionRange(from + value.length, from + value.length);
     };
 
@@ -228,22 +257,26 @@ export function askItems(strings: PageStrings, title: string, { columns, rows: r
             deleteRow();
         }
     });
-    // the answer of an OK is waited for: until then Escape closes nothing.
-    dialog.addEventListener("cancel", event => {
-        if (busy) {
+    // the answer of an OK is waited for: until then Escape closes nothing. The key itself is refused, as the browser lets a page refuse its closing only once,
+    // and on the window, as the keyboard leaves a button that is disabled.
+    const escape = (event: KeyboardEvent): void => {
+        if (busy && event.key === "Escape") {
             event.preventDefault();
         }
-    });
+    };
+    window.addEventListener("keydown", escape, true);
 
     draw();
     document.body.append(dialog);
     return new Promise(resolve => {
         dialog.addEventListener("close", () => {
             isOpen = false;
+            window.removeEventListener("keydown", escape, true);
             dialog.remove();
+            remember(undefined);
             resolve();
         });
         dialog.showModal();
-        go(0);
+        go(row);
     });
 }

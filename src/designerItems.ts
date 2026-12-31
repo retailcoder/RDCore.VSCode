@@ -66,7 +66,7 @@ export function moved(items: readonly DesignerItem[], at: number, by: 1 | -1): D
 
 /**
  * The rows and fields of a pasted text, as a worksheet copies its cells: a tab between two fields, a line end after a row, and quotes around a field that has
- * either, with a quote written twice. A last line end adds no row. Quotes around anything else are the text's own.
+ * either, with a quote written twice. Empty lines at the end add no row. Quotes around anything else are the text's own.
  */
 export function pasted(text: string): string[][] {
     // a quoted field reaches to a quote that isn't written twice and ends the field.
@@ -74,6 +74,12 @@ export function pasted(text: string): string[][] {
     const plain = /[^\t\r\n]*/y;
     const rows: string[][] = [[]];
     let at = 0;
+    const filled = (): string[][] => {
+        while (rows.at(-1)?.every(one => one === "")) {
+            rows.pop();
+        }
+        return rows;
+    };
     for (;;) {
         field.lastIndex = at;
         const quoted = field.exec(text);
@@ -87,13 +93,13 @@ export function pasted(text: string): string[][] {
             at = plain.lastIndex;
         }
         if (at >= text.length) {
-            return rows;
+            return filled();
         }
         const isTab = text[at] === "\t";
         at += text.startsWith("\r\n", at) ? 2 : 1;
         if (!isTab) {
             if (at >= text.length) {
-                return rows;
+                return filled();
             }
             rows.push([]);
         }
@@ -116,6 +122,21 @@ export function withPasted(items: readonly DesignerItem[], at: number, columns: 
     const all = [...items];
     all.splice(start, inPlace ? 1 : 0, ...made);
     return { items: all, last: start + made.length - 1 };
+}
+
+/**
+ * The items with pasted fields written downwards from the one at `at`: in the column `column`, and in those the user can change to its right. Rows past the last
+ * item are new items, a field without a column is left out, and an empty field clears its cell. `read` are the items as the dialog was opened with them.
+ */
+export function filledDown(items: readonly DesignerItem[], at: number, columns: readonly FormProperty[], column: number, rows: readonly (readonly string[])[],
+    read: readonly DesignerItem[]): { readonly items: DesignerItem[]; readonly last: number } {
+    const fillable = columns.filter(isEditable);
+    const from = fillable.indexOf(columns[column]);
+    const all = [...items];
+    rows.forEach((fields, down) => {
+        all[at + down] = fillable.slice(from, from + fields.length).reduce((item, one, index) => withCell(item, one, fields[index], read), all[at + down] ?? newItem());
+    });
+    return { items: all, last: at + rows.length - 1 };
 }
 
 const sameValues = (one: DesignerItem, other: DesignerItem): boolean => {

@@ -1,25 +1,19 @@
 // The list of the selection's properties, by category or by name, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
-import { type ControlId, type DesignerItem, type DesignerItems, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, NameProperty, keyOf } from "../designer";
+import { type ControlId, type DesignerItems, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, NameProperty, keyOf } from "../designer";
 import { canShowTable } from "../designerItems";
 import { ComboBox } from "./comboBox";
 import { byName, el, format, setAttributes } from "./dom";
 import type { Folds } from "./folds";
 import { askFont } from "./fontDialog";
-import { askItems } from "./itemsDialog";
 import { Kept, keep, say } from "./keep";
 import { picker, showColor, swatch } from "./swatch";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
 
-/** What the list needs to change the items of a collection. */
-export interface ItemsHost {
-    /** The controls as the user knows them. */
-    nameOf(controls: readonly ControlId[]): string;
-    /** Sets the items; `answered` hears the platform's refusal, or nothing, and says whether it showed it. */
-    set(controls: readonly ControlId[], property: string, was: DesignerItems, items: readonly DesignerItem[], answered: (problem: string | null) => boolean): void;
-}
+/** Opens the dialog of a collection's items; resolves when it is closed. */
+type EditItems = (controls: readonly ControlId[], property: string, was: DesignerItems) => Promise<void>;
 
 // the editors the list knows: a value of another, which a later platform names, can't be changed here.
 const Editors: ReadonlySet<string> = new Set(["text", "number", "yesNo", "choice", "color", "font", "items"]);
@@ -52,7 +46,7 @@ export class PropertyList {
     private readonly problem = el("p", { role: "status" });
 
     constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename, private readonly folds: Folds,
-        private readonly items: ItemsHost) {
+        private readonly editItems: EditItems) {
         this.rows.addEventListener("focusin", event => this.describe(event.target));
         this.rows.addEventListener("click", event => this.describe(event.target));
         this.rows.addEventListener("input", event => (this.typing = event.target as HTMLElement));
@@ -297,9 +291,7 @@ export class PropertyList {
             const label = format(this.strings.editItems, name);
             const more = el("button", { type: "button", class: "more", "aria-label": label, "aria-describedby": "property-description", title: label }, "…");
             more.addEventListener("click", async () => {
-                const was = items;
-                await askItems(this.strings, format(this.strings.itemsOf, name, this.items.nameOf(controls)), was,
-                    (rows, answered) => this.items.set(controls, name, was, rows, answered));
+                await this.editItems(controls, name, items);
                 // the keyboard goes back to the button, or to the one that took its row's place meanwhile.
                 if (this.rows.contains(more)) {
                     more.focus();
