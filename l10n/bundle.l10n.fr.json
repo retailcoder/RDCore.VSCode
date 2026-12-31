@@ -78,5 +78,21 @@
   "Delete (Del)": "Supprimer (Suppr)",
   "Reset {0} to its default": "Rétablir la valeur par défaut de {0}",
   "Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls.": "Tab passe au contrôle suivant, les flèches déplacent la sélection, Maj et une flèche la redimensionnent, Suppr la supprime, et Échap va à la liste des contrôles.",
-  "This version of the RDCore platform can't do that yet. Install a later one.": "Cette version de la plateforme RDCore ne peut pas encore faire cela. Installez-en une plus récente."
+  "This version of the RDCore platform can't do that yet. Install a later one.": "Cette version de la plateforme RDCore ne peut pas encore faire cela. Installez-en une plus récente.",
+  "{0} of {1}": "{0} de {1}",
+  "Edit {0}…": "Modifier {0}…",
+  "Item": "Élément",
+  "New item": "Nouvel élément",
+  "{0}, item {1}": "{0}, élément {1}",
+  "{0}, new item": "{0}, nouvel élément",
+  "Move up": "Monter",
+  "Move down": "Descendre",
+  "Move up (Alt+Up)": "Monter (Alt+Haut)",
+  "Move down (Alt+Down)": "Descendre (Alt+Bas)",
+  "Delete (Ctrl+Delete)": "Supprimer (Ctrl+Suppr)",
+  "Commands of the item": "Commandes de l'élément",
+  "Delete": "Supprimer",
+  "Copy rows": "Copier les lignes",
+  "Enter and the Up and Down keys go to another item, Alt with Up or Down moves it, Ctrl+Delete deletes it, Ctrl+Enter is OK, and Escape is Cancel.": "Entrée et les touches Haut et Bas vont à un autre élément, Alt avec Haut ou Bas le déplace, Ctrl+Suppr le supprime, Ctrl+Entrée vaut OK, et Échap vaut Annuler.",
+  "The items changed in the form's text while this dialog was open. Copy your rows, close the dialog and open it again.": "Les éléments ont changé dans le texte du formulaire pendant que cette boîte de dialogue était ouverte. Copiez vos lignes, fermez la boîte de dialogue et ouvrez-la de nouveau."
 }

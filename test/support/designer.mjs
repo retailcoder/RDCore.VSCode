@@ -144,7 +144,21 @@ export async function openDesigner(controls) {
                 name, category: "Misc", description: "", value: all.every(one => one[key] === all[0][key]) ? String(all[0][key]) : null, isDefault: true, editor: "text",
                 choices: [], isReadOnly: false,
             });
-            return { properties: [property("Name", "name"), property("Caption", "caption"), property("Top", "top")], problem: null };
+            const properties = [property("Name", "name"), property("Caption", "caption"), property("Top", "top")];
+            // a control of the form that has items answers them as a table, as the platform's: numbered by their place in the document.
+            if (controls.length > 0 && all.every(one => one.items)) {
+                const same = all.every(one => JSON.stringify(one.items) === JSON.stringify(all[0].items));
+                const column = (name, value) => ({ name, category: "", description: "", value, isDefault: true, editor: "text", choices: [], isReadOnly: false });
+                properties.push({
+                    ...column("Items", same ? "" : null), editor: "items", display: same ? `${all[0].items.length} items` : null, isReadOnly: !same, isDefault: false,
+                    items: same ? {
+                        columns: [column("Text", ""), column("Value", null), column("Name", null), column("Tag", null)],
+                        rows: all[0].items.map((values, from) => ({ from, level: 0, values: { Text: "", Value: null, Name: null, Tag: null, ...values } })),
+                        maxLevel: 0, note: null,
+                    } : null,
+                });
+            }
+            return { properties, problem: null };
         },
         events(form, { control }) {
             if (control) {
@@ -165,6 +179,15 @@ export async function openDesigner(controls) {
                     Object.assign(moved, { left: left - parent.left, top: top - parent.top, width, height });
                 }
                 select = action.moves.map(move => move.control);
+            } else if (action.kind === "set" && action.items) {
+                const names = action.items.map(item => item.values.Name?.toLowerCase()).filter(Boolean);
+                if (new Set(names).size < names.length) {
+                    return { edits: [], select: [], problem: "Two items have the same name." };
+                }
+                for (const one of action.controls.map(control => find(form, control))) {
+                    one.items = action.items.map(({ from, values }) => ({ ...(from === null ? {} : one.items[from]), ...values }));
+                }
+                select = action.controls;
             } else if (action.kind === "set") {
                 for (const one of action.controls.length ? action.controls.map(control => find(form, control)) : [form]) {
                     one[action.property.toLowerCase()] = action.value;

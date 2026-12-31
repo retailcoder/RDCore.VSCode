@@ -1,5 +1,7 @@
-// The icons of the designer's bar: paths in a 16 by 16 box, RDCore's own. The editor has its own Undo, Redo and New Form, so the bar has none.
+// The icons of the designer's bar, and of a dialog's: paths in a 16 by 16 box, RDCore's own. The editor has its own Undo, Redo and New Form, so the bar has none.
 export const BarIcons = {
+    moveUp: "M8 1.5L13.2 6.7L12.1 7.8L8.75 4.45V14.5H7.25V4.45L3.9 7.8L2.8 6.7Z",
+    moveDown: "M8 14.5L2.8 9.3L3.9 8.2L7.25 11.55V1.5H8.75V11.55L12.1 8.2L13.2 9.3Z",
     delete: "M3.22 3.22C3.51 2.93 3.99 2.93 4.28 3.22L8 6.94L11.72 3.22C12.01 2.93 12.49 2.93 12.78 3.22C13.07 3.51 13.07 3.99 12.78 4.28L9.06 8L12.78 11.72C13.07 12.01 13.07 12.49 12.78 12.78C12.49 13.07 12.01 13.07 11.72 12.78L8 9.06L4.28 12.78C3.99 13.07 3.51 13.07 3.22 12.78C2.93 12.49 2.93 12.01 3.22 11.72L6.94 8L3.22 4.28C2.93 3.99 2.93 3.51 3.22 3.22Z",
     tabOrder: "M1 3.75H8.6L7.2 2.35L8.2 1.35L11.35 4.5L8.2 7.65L7.2 6.65L8.6 5.25H1ZM12.5 1.5H14V7.5H12.5ZM15 10.75H7.4L8.8 9.35L7.8 8.35L4.65 11.5L7.8 14.65L8.8 13.65L7.4 12.25H15ZM2 8.5H3.5V14.5H2Z",
     snap: "M2 1.5H6V8.5A2 2 0 0 0 10 8.5V1.5H14V8.5A6 6 0 0 1 2 8.5ZM3.3 2.8V4.6H4.7V2.8ZM11.3 2.8V4.6H12.7V2.8Z",

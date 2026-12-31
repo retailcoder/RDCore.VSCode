@@ -95,7 +95,8 @@ export class Editing {
         window.addEventListener("pointerup", event => this.released(event));
         window.addEventListener("pointercancel", () => this.cancel());
         window.addEventListener("keydown", event => {
-            if (event.key === "Escape" && (this.drag || this.armed)) {
+            // an open dialog takes Escape itself.
+            if (event.key === "Escape" && (this.drag || this.armed) && !(event.target as HTMLElement).closest?.("dialog")) {
                 event.preventDefault();
                 event.stopPropagation();
                 this.cancel();

@@ -1,6 +1,6 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type TextPosition, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
+import { type ControlId, type DesignerItems, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type TextPosition, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
 import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
@@ -30,7 +30,10 @@ export class Page {
     readonly folds = new Folds((group, folded) => this.post({ type: "fold", group, folded }));
     readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
     readonly properties = new PropertyList(strings, (controls, property, value, font) => this.edit({ kind: "set", controls, property, value, font }),
-        (control, newName) => this.rename(control, newName), this.folds);
+        (control, newName) => this.rename(control, newName), this.folds, {
+            nameOf: controls => (controls.length === 1 ? titleOf(this.all.get(keyOf(controls[0]))!) : format(strings.severalControls, controls.length)),
+            set: (controls, property, was, items, answered) => this.edit({ kind: "set", controls, property, value: null, items }, { was, answered }),
+        });
     readonly toolboxBorder = new Border(strings.toolboxWidth, "toolbox", ToolboxLimits, 1, width => this.widen("toolbox", width), () => this.keepWidth("toolbox"));
     private readonly sideBorder = new Border(strings.propertiesWidth, "side", PropertiesLimits, -1, width => this.widen("properties", width), () => this.keepWidth("properties"));
     private readonly tabs = new Tabs<PanelTab>(strings.properties, {
@@ -70,6 +73,8 @@ export class Page {
     private choices = 0;
     // what the last edit selects, once a picture has it.
     private toSelect: readonly string[] | undefined;
+    // who waits for the answer of an edit, such as a dialog.
+    private readonly waiters = new Map<number, (problem: string | null) => boolean>();
     // the platform's sentence about the last picture, and the refusal of a handler that may be over it.
     private pictureProblem: string | null = null;
     private refusal: string | undefined;
@@ -296,7 +301,7 @@ export class Page {
     }
 
     /** Asks the platform for an edit. What a move changes is shown at once. */
-    edit(action: EditAction): void {
+    edit(action: EditAction, dialog?: { readonly was: DesignerItems; readonly answered: (problem: string | null) => boolean }): void {
         this.hold();
         this.toSelect = undefined;
         if (action.kind === "place") {
@@ -308,7 +313,10 @@ export class Page {
             }
         }
         this.asked.set(++this.lastEdit, this.choices);
-        this.post({ type: "edit", id: this.lastEdit, action });
+        if (dialog) {
+            this.waiters.set(this.lastEdit, dialog.answered);
+        }
+        this.post({ type: "edit", id: this.lastEdit, action, was: dialog?.was });
     }
 
     // a rename is answered as an edit: what is shown waits for it.
@@ -373,7 +381,10 @@ export class Page {
         // the last refusal's sentence goes, then a picture that waited says its own, and this edit's refusal comes last.
         this.say(null);
         this.release();
-        if (problem) {
+        // a dialog that is still open says its refusal itself.
+        const inDialog = this.waiters.get(id)?.(problem) ?? false;
+        this.waiters.delete(id);
+        if (problem && !inDialog) {
             this.say(problem);
         }
     }

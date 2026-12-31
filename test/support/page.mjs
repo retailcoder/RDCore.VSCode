@@ -297,10 +297,26 @@ class Select extends Element {
     }
 }
 
+// a modal dialog: it opens over the page, and Escape asks it to close (key).
+class Dialog extends Element {
+    showModal() {
+        this.setAttribute("open", "");
+    }
+    get open() {
+        return this.attributes.has("open");
+    }
+    close() {
+        if (this.open) {
+            this.removeAttribute("open");
+            this.fire("close", { bubbles: false });
+        }
+    }
+}
+
 /** A page, as VS Code loads it, with the state it kept when there is one, in an editor of a width; `onPost` hears what it asks of the editor. */
 export function loadPage({ state, onPost, width = 1200 } = {}) {
     const document = {
-        createElement: tag => new (tag === "input" ? Input : tag === "select" ? Select : Element)(document, tag),
+        createElement: tag => new (tag === "input" ? Input : tag === "select" ? Select : tag === "dialog" ? Dialog : Element)(document, tag),
         createElementNS: (namespace, tag) => Object.assign(new Element(document, tag), { namespaceURI: namespace }),
         getElementById: id => document.body.querySelector(`#${id}`),
         querySelectorAll: selector => document.body.querySelectorAll(selector),
@@ -315,7 +331,8 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
     strings.setAttribute("id", "strings");
     strings.textContent = JSON.stringify(Object.fromEntries(["form", "controls", "control", "page", "properties", "severalControls", "severalValues", "notShown", "drawing",
         "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "showGrid", "delete", "reset", "keys", "codeKeys", "toolboxWidth", "propertiesWidth", "byCategory", "byName", "events", "oneControl", "goToHandler", "writeHandler", "defaultEvent", "defaultSpoken", "handled",
-        "fontOf", "changeFont", "colorOf", "pickColor", "choicesOf", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop", "renamingForm"].map(key => [key, key])));
+        "fontOf", "changeFont", "colorOf", "pickColor", "choicesOf", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop", "renamingForm",
+        "itemsOf", "editItems", "itemNumber", "newItem", "cellOf", "newCell", "moveUp", "moveDown", "deleteItem", "moveUpTip", "moveDownTip", "deleteItemTip", "itemCommands", "copyRows", "itemKeys"].map(key => [key, key])));
     document.body.append(strings);
 
     const posted = [];
@@ -327,6 +344,8 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         }
     }
     let kept = state;
+    const copied = [];
+    const navigator = { clipboard: { writeText: async text => void copied.push(text) } };
     function Option(label, value = label) {
         const option = document.createElement("option");
         option.textContent = label;
@@ -334,7 +353,7 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         return option;
     }
     vm.runInNewContext(fs.readFileSync(new URL("../../dist/designer.js", import.meta.url), "utf8"), {
-        document, window, Option, ResizeObserver, HTMLInputElement: Input, setTimeout: run => setImmediate(run),
+        document, window, navigator, Option, ResizeObserver, HTMLInputElement: Input, setTimeout: run => setImmediate(run),
         // a copy of each message, made in this realm, as a message is one.
         acquireVsCodeApi: () => ({ postMessage(message) {
                 const copy = JSON.parse(JSON.stringify(message));
@@ -370,12 +389,22 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         const element = pressed;
         pressed = null;
         element.fire("pointerup", { ...at, ...init });
-        if (!lost) {
+        // a disabled button hears no click.
+        if (!lost && !element.disabled) {
             element.fire("click", init);
         }
     };
     return {
         document, posted, one, all, press, release,
+        /** What the page put on the clipboard. */
+        copied,
+        /** A paste at the focus, of a plain text: what the page leaves to the browser goes into the field. */
+        paste(text) {
+            const at = document.activeElement;
+            if (!at.fire("paste", { clipboardData: { getData: () => text } }).defaultPrevented) {
+                at.insert(text.replace(/[\r\n]/g, ""));
+            }
+        },
         get state() {
             return kept;
         },
@@ -415,8 +444,15 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         },
         key(key, init) {
             const at = document.activeElement;
-            if (!at.fire("keydown", { key, ...init }).defaultPrevented && key === "Enter") {
+            if (at.fire("keydown", { key, ...init }).defaultPrevented) {
+                return;
+            }
+            if (key === "Enter") {
                 at.commit?.();
+            }
+            const dialog = key === "Escape" ? at.closest?.("dialog") : null;
+            if (dialog && !dialog.fire("cancel", { bubbles: false }).defaultPrevented) {
+                dialog.close();
             }
         },
         keyUp: () => document.activeElement.fire("keyup"),
