@@ -19,10 +19,10 @@ button, select, input { font: inherit; color: inherit; }
 .surface { position: relative; outline: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); user-select: none; }
 .surface.selected { outline: 2px solid var(--vscode-focusBorder); }
 .surface img { display: block; }
-/* subtle, on a light and on a dark BackColor alike; in high contrast, the text's colour. */
+/* subtle, on a light and on a dark BackColor alike; in high contrast, at full strength: the dots lie on the form's own colour, not the theme's. */
 .grid { position: absolute; top: 0; left: 0; pointer-events: none; }
 .grid .dot { fill: #808080; fill-opacity: .5; }
-body.vscode-high-contrast .grid .dot { fill: var(--vscode-foreground); fill-opacity: 1; }
+body.vscode-high-contrast .grid .dot { fill-opacity: 1; }
 .box { position: absolute; }
 /* a line has no height or no width: some room around it takes the mouse. */
 .tab-index { position: absolute; z-index: 1; top: 0; inset-inline-start: 0; min-width: 14px; padding: 0 3px; font-size: 11px; line-height: 14px; text-align: center; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border: 1px solid var(--vscode-contrastBorder, transparent); pointer-events: none; }
