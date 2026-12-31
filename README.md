@@ -128,7 +128,7 @@ RDCore v0.8.0-alpha or later adds what [the code of a form](#the-code-of-a-form)
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
 - **Panels:** drag the border of the toolbox or of the properties to resize it, or move it with the arrow keys, Home and End. A narrow toolbox shows its icons only, and so do the tabs of the properties when their names don't fit. On a narrow editor, the panels shrink before the drawing does.
 - **Properties:** the **By category** tab has them in groups, and the **A to Z** tab in one list.
-- **Grid:** **Show grid** draws a dot at each point of the form, and of its containers, where controls snap; **Snap to grid** is what makes moves and sizes snap. Both stay as you have left them.
+- **Grid:** **Show grid** draws a dot at each point of the form, and of its containers, where controls snap; **Snap to grid** is what makes moves and sizes snap. Both are toggle buttons on the bar, and stay as you have left them.
 - **Groups:** the groups of the toolbox and of the properties fold. The folded groups, the widths of the panels and the tab stay as you left them.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
 - **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
@@ -144,7 +144,7 @@ The keys on the picture are:
 | Delete | Deletes the selection |
 | Esc | Gives up a drag, or goes to the list of controls |
 
-Clear **Snap to grid** to move and resize without snapping to the grid. With a platform of v0.7.2-alpha, rename a control in the code.
+Turn **Snap to grid** off to move and resize without snapping to the grid. With a platform of v0.7.2-alpha, rename a control in the code.
 
 ### The code of a form
 

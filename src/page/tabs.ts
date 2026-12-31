@@ -48,6 +48,8 @@ export class Tabs<T extends string> {
             setAttributes(tab, { "aria-selected": String(other === name), tabindex: other === name ? 0 : -1 });
         }
         this.panel.setAttribute("aria-labelledby", `tab-${name}`);
+        // the chosen tab's name is bolder, and so wider.
+        this.fitNames();
     }
 
     private key(event: KeyboardEvent): void {

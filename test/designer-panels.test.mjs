@@ -38,6 +38,8 @@ const drag = (page, name, by) => {
     page.release();
 };
 const kept = page => page.posted.filter(({ type }) => type === "panels").map(({ panels }) => panels);
+const named = (page, name) => page.one(".toolbar").querySelectorAll("button").find(one => one.getAttribute("aria-label") === name);
+const on = toggle => toggle.getAttribute("aria-pressed") === "true";
 const tab = (page, name) => page.one(`#tab-${name}`);
 const rows = page => page.all(".event").map(row => row.dataset.name);
 const row = (page, name) => page.all(".event").find(one => one.dataset.name === name);
@@ -344,17 +346,13 @@ test("a control with pages and a client area has its dots, wherever its tabs are
 
 test("Snap to grid and Show grid are each their own, both on at first", () => {
     const page = open();
-    const [snap, grid] = page.one(".toolbar").querySelectorAll("input");
-    assert.deepEqual([snap.checked, grid.checked, page.all("pattern").length], [true, true, 1]);
-    const check = (box, on) => {
-        box.checked = on;
-        box.fire("change");
-    };
-    check(grid, false);
-    assert.deepEqual([snap.checked, page.all("pattern").length], [true, 0]);
-    check(snap, false);
-    check(grid, true);
-    assert.deepEqual([snap.checked, page.all("pattern").length], [false, 1]);
+    const [snap, grid] = [named(page, "snap"), named(page, "showGrid")];
+    assert.deepEqual([on(snap), on(grid), page.all("pattern").length], [true, true, 1]);
+    page.click(grid);
+    assert.deepEqual([on(snap), on(grid), page.all("pattern").length], [true, false, 0]);
+    page.click(snap);
+    page.click(grid);
+    assert.deepEqual([on(snap), on(grid), page.all("pattern").length], [false, true, 1]);
     assert.deepEqual(kept(page), [{ grid: false }, { snap: false }, { grid: true }]);
 });
 
@@ -364,16 +362,14 @@ test("a platform that doesn't edit has no dots", () => {
     assert.equal(page.all("pattern").length, 0);
 });
 
-test("the two checkboxes are as they were left in the next designer", async () => {
+test("the grid's two toggles are as they were left in the next designer", async () => {
     const designer = await openDesigner([button("cmdOK", 8)]);
-    for (const box of designer.page.one(".toolbar").querySelectorAll("input")) {
-        box.checked = false;
-        box.fire("change");
-    }
+    designer.page.click(named(designer.page, "snap"));
+    designer.page.click(named(designer.page, "showGrid"));
     await designer.settle();
     const next = designer.openAnother();
     await designer.settle();
-    assert.deepEqual(next.one(".toolbar").querySelectorAll("input").map(box => box.checked), [false, false]);
+    assert.deepEqual([on(named(next, "snap")), on(named(next, "showGrid"))], [false, false]);
     assert.equal(next.all("pattern").length, 0);
 });
 
@@ -401,6 +397,7 @@ test("the marks follow a handler that is written and a rename, and the focus sta
 test("the widths, the tab and the folded groups are there again in the next designer", async () => {
     const designer = await openDesigner([button("cmdOK", 8)]);
     const { page } = designer;
+    // Wide enough from the first for the French names of the tabs.
     drag(page, "toolboxWidth", -100);
     drag(page, "propertiesWidth", -50);
     page.click(page.one(".properties").querySelector(".fold"));
@@ -422,4 +419,15 @@ test("a platform that has no events shows the properties, and keeps the tab chos
     assert.deepEqual(kept(page), []);
     page.send({ type: "platform", canEdit: true, canCode: true });
     assert.equal(tab(page, "events").getAttribute("aria-selected"), "true");
+});
+
+test("the bar's buttons are icons alone, each with its name for a tooltip, and a separator stands before the toggles", () => {
+    const toolbar = open().one(".toolbar");
+    const names = ["delete", "tabOrder", "snap", "showGrid"];
+    const buttons = toolbar.querySelectorAll("button");
+
+    assert.deepEqual(buttons.map(one => [one.getAttribute("aria-label"), one.getAttribute("title"), one.textContent]), names.map(name => [name, name, ""]));
+    assert.ok(buttons.every(one => one.querySelector("path")));
+    assert.deepEqual(buttons.map(one => one.getAttribute("aria-pressed")), [null, "false", "true", "true"]);
+    assert.equal(toolbar.children[1].getAttribute("role"), "separator");
 });

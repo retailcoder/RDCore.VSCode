@@ -128,7 +128,7 @@ RDCore v0.8.0-alpha ou une version ultérieure ajoute ce que décrit [le code d'
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
 - **Panneaux :** glissez la bordure de la boîte à outils ou des propriétés pour changer sa largeur, ou déplacez-la avec les flèches, Début et Fin. Une boîte à outils étroite n'affiche que ses icônes, comme les onglets des propriétés quand leurs noms n'y tiennent pas. Dans un éditeur étroit, les panneaux rétrécissent avant le dessin.
 - **Propriétés :** l'onglet **Par catégorie** les affiche en groupes, et l'onglet **De A à Z** en une seule liste.
-- **Grille :** **Afficher la grille** dessine un point à chaque endroit du formulaire, et de ses conteneurs, où les contrôles s'alignent; c'est **Aligner sur la grille** qui aligne les déplacements et les tailles. Les deux cases restent comme vous les avez laissées.
+- **Grille :** **Afficher la grille** dessine un point à chaque endroit du formulaire, et de ses conteneurs, où les contrôles s'alignent; c'est **Aligner sur la grille** qui aligne les déplacements et les tailles. Ce sont deux boutons à bascule de la barre, qui restent comme vous les avez laissés.
 - **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
@@ -144,7 +144,7 @@ Les touches sur l'image sont :
 | Suppr | Supprime la sélection |
 | Échap | Abandonne un glissement, ou va à la liste des contrôles |
 
-Décochez **Aligner sur la grille** pour déplacer et redimensionner sans alignement sur la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
+Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alignement sur la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
 
 ### Le code d'un formulaire
 
