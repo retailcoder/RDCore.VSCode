@@ -69,6 +69,8 @@ export interface FormControl {
     readonly isTabStop?: boolean;
     /** Where a container's children count from, in the picture. A platform may leave it out. */
     readonly inside?: { readonly left: number; readonly top: number } | null;
+    /** A container's client area, in the picture: inside its border and under its caption or its tabs. A platform may leave it out. */
+    readonly client?: Bounds | null;
 }
 
 /** The form itself, as the platform shows it: a control with no name, whose bounds are its client area, below a menu bar if it has one. */
@@ -281,6 +283,7 @@ export type PageStrings = Readonly<Record<
     | "toolbox"
     | "toolHint"
     | "snap"
+    | "showGrid"
     | "delete"
     | "reset"
     | "keys"
@@ -320,9 +323,12 @@ export interface Panels {
     readonly toolbox: number;
     readonly properties: number;
     readonly tab: PanelTab;
+    /** Whether moves and sizes snap to the grid, and whether its dots show. */
+    readonly snap: boolean;
+    readonly grid: boolean;
 }
 
-export const DefaultPanels: Panels = { toolbox: 140, properties: 260, tab: "category" };
+export const DefaultPanels: Panels = { toolbox: 140, properties: 260, tab: "category", snap: true, grid: true };
 
 /** What the page asks of the editor. In both directions a control is the page's key for it, which a rename doesn't change (designerNames.ts). */
 export type FromPage =

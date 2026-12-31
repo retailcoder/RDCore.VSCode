@@ -907,6 +907,7 @@ function pageStrings(): PageStrings {
         toolbox: vscode.l10n.t("Toolbox"),
         toolHint: vscode.l10n.t("Drag it onto the form, or choose it and draw it there. Double-click, or press Enter, to add it at once."),
         snap: vscode.l10n.t("Snap to grid"),
+        showGrid: vscode.l10n.t("Show grid"),
         delete: vscode.l10n.t("Delete"),
         reset: vscode.l10n.t("Reset {0} to its default"),
         keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),

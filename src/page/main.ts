@@ -5,6 +5,7 @@ import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
+import { GridDots } from "./grid";
 import { EventList } from "./events";
 import { ancestorsOf, byKey, withMoves } from "./layout";
 import { NamesFrom, PropertiesLimits, ToolboxLimits, fit } from "./panels";
@@ -21,7 +22,8 @@ const strings = JSON.parse(document.getElementById("strings")!.textContent!) as 
 export class Page {
     readonly strings = strings;
     readonly image = el("img", { alt: "", draggable: "false" });
-    readonly surface = el("div", { class: "surface", role: "listbox", "aria-label": strings.controls, "aria-multiselectable": "true", tabindex: 0 }, this.image);
+    private readonly dots = new GridDots();
+    readonly surface = el("div", { class: "surface", role: "listbox", "aria-label": strings.controls, "aria-multiselectable": "true", tabindex: 0 }, this.image, this.dots.element);
     readonly canvas = el("div", { class: "canvas" }, this.surface);
     readonly body = el("div", { class: "body" }, this.canvas);
     readonly folds = new Folds((group, folded) => this.post({ type: "fold", group, folded }));
@@ -127,8 +129,22 @@ export class Page {
     /** Shows the panels as the editor has kept them. */
     showPanels(panels: Panels): void {
         this.panels = panels;
+        this.editing.showChoices(panels);
         this.showTab(panels.tab);
         this.layOut();
+        this.drawGrid();
+    }
+
+    /** Keeps whether moves and sizes snap, or whether the grid's dots show. */
+    keepGrid(choice: { snap: boolean } | { grid: boolean }): void {
+        this.panels = { ...this.panels, ...choice };
+        this.drawGrid();
+        this.post({ type: "panels", panels: choice });
+    }
+
+    // on the picture that is shown, for a platform that edits: nothing snaps on another.
+    private drawGrid(): void {
+        this.dots.show(this.panels.grid && this.editing.enabled ? this.drawnForm : undefined, this.drawn);
     }
 
     private showTab(tab: PanelTab): void {
@@ -320,6 +336,7 @@ export class Page {
         this.showTab(this.panels.tab);
         this.drawBoxes();
         this.drawSelection();
+        this.drawGrid();
     }
 
     // what the editor's context menu goes by (package.json, webview/context).
@@ -417,6 +434,7 @@ export class Page {
             ? this.selection.map(name => this.controls.find(control => titleOf(control) === name)).filter(control => control !== undefined).map(control => keyOf(control.control))
             : this.selection.filter(key => this.all.has(key));
         this.drawBoxes();
+        this.drawGrid();
         this.drawList();
         const { toSelect } = this;
         this.toSelect = undefined;
@@ -465,7 +483,7 @@ export class Page {
             }
         }
 
-        let previous: Element = this.image;
+        let previous: Element = this.dots.element;
         for (const control of shown) {
             const key = keyOf(control.control);
             let box = this.boxes.get(key);

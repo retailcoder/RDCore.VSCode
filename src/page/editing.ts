@@ -1,6 +1,6 @@
 // Editing on the page: moves and sizes by mouse and keys, the toolbox, delete. The page moves boxes by itself while the user drags; the platform is
 // asked once, when they let go, and decides what the text becomes.
-import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type ToolboxClass, keyOf } from "../designer";
+import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type Panels, type ToolboxClass, keyOf } from "../designer";
 import { el, icon, setAttributes } from "./dom";
 import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
@@ -24,6 +24,8 @@ export class Editing {
     private canEdit = false;
     private canCode = false;
     private snapping = true;
+    private readonly snapBox = el("input", { type: "checkbox", checked: true });
+    private readonly gridBox = el("input", { type: "checkbox", checked: true });
     private armed: ToolboxClass | undefined;
     private drag: Drag | undefined;
     private dragging = false;
@@ -48,13 +50,17 @@ export class Editing {
 
     constructor(private readonly page: Page) {
         const { strings, surface } = page;
-        const grid = el("input", { type: "checkbox", checked: true });
-        grid.addEventListener("change", () => (this.snapping = grid.checked));
+        this.snapBox.addEventListener("change", () => {
+            this.snapping = this.snapBox.checked;
+            page.keepGrid({ snap: this.snapping });
+        });
+        this.gridBox.addEventListener("change", () => page.keepGrid({ grid: this.gridBox.checked }));
         this.deleteButton = this.button(strings.delete, () => this.delete());
         this.tabButton = this.button(strings.tabOrder, () => page.showTabOrder(this.tabButton.getAttribute("aria-pressed") !== "true"));
         this.tabButton.setAttribute("aria-pressed", String(page.tabOrder));
         this.toolbar = el("div", { class: "toolbar", role: "toolbar", "aria-label": strings.designer },
-            el("label", {}, grid, strings.snap),
+            el("label", {}, this.snapBox, strings.snap),
+            el("label", {}, this.gridBox, strings.showGrid),
             this.deleteButton,
             this.tabButton);
         this.toolbox = el("aside", { class: "toolbox", id: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
@@ -109,6 +115,12 @@ export class Editing {
         const { keys, codeKeys } = this.page.strings;
         this.page.surface.setAttribute("aria-description", canEdit ? (canCode ? `${keys} ${codeKeys}` : keys) : "");
         this.drawHandles();
+    }
+
+    /** Shows the two checkboxes as the editor has kept them. */
+    showChoices({ snap, grid }: Panels): void {
+        this.snapping = this.snapBox.checked = snap;
+        this.gridBox.checked = grid;
     }
 
     /** Shows the toggle of the tab order as it is. */

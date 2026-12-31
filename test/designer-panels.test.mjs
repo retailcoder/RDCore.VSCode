@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { button, openDesigner } from "./support/designer.mjs";
 import { loadPage } from "./support/page.mjs";
 
+const { gridAreas } = createRequire(import.meta.url)("../out/layout.js");
 const { DrawingRoom, PropertiesLimits, ToolboxLimits, fit } = createRequire(import.meta.url)("../out/panels.js");
 const id = name => ({ name, index: null });
 const control = name => ({
@@ -18,7 +19,7 @@ const events = [["MouseDown"], ["Enter"], ["Click", { isDefault: true, isHandled
 /** A page of a platform that has it all, with cmdOK selected. */
 function open({ width, panels = {}, canCode = true } = {}) {
     const page = loadPage({ width });
-    page.send({ type: "panels", panels: { toolbox: 150, properties: 280, tab: "category", ...panels } });
+    page.send({ type: "panels", panels: { toolbox: 150, properties: 280, tab: "category", snap: true, grid: true, ...panels } });
     page.send({ type: "platform", canEdit: true, canCode });
     page.send({ type: "toolbox", classes: [{ className: "CommandButton", label: "Button", group: "Common", width: 80, height: 24 }] });
     page.send({ type: "shown", version: 1, result: { picture: { png: "", width: 300, height: 200, scale: 1 }, problem: null, errors: [], controls: [null, "cmdOK", "cmdTwo"].map(control) } });
@@ -280,6 +281,100 @@ test("the control list has the chosen entry whole in its tooltip", () => {
     assert.equal(page.one("#control-list").title, "cmdOK (CommandButton)");
     page.click(page.box("cmdTwo"), { ctrlKey: true });
     assert.equal(page.one("#control-list").title, "severalControls");
+});
+
+test("the form and each container have dots in their client areas, from where their controls snap, under no other control", () => {
+    const page = loadPage();
+    page.send({ type: "platform", canEdit: true, canCode: true });
+    const shown = { isShown: true, canMove: true, canResize: true, pages: [], selectedPage: null, standIn: null, page: null };
+    const one = (name, isContainer, bounds, inside, more) => ({
+        ...shown, control: name && id(name), className: "Frame", isContainer, parent: null, bounds: { left: bounds[0], top: bounds[1], width: bounds[2], height: bounds[3] },
+        inside: inside && { left: inside[0], top: inside[1] }, ...more,
+    });
+    const form = one(null, true, [0, 0, 400, 300], [3, 21]);
+    const frame = one("fra", true, [8, 24, 200, 150], [10, 41]);
+    const inner = one("fraIn", true, [20, 50, 100, 90], [22, 67], { parent: id("fra") });
+    const child = one("opt", false, [30, 75, 40, 16], null, { parent: id("fraIn") });
+    const pages = one("mpg", true, [220, 24, 150, 120], [222, 47], { pages: ["One", "Two"], selectedPage: 0 });
+    const hidden = one("fraTwo", true, [226, 55, 60, 40], [228, 72], { parent: id("mpg"), page: 1, isShown: false });
+    const under = one("mpgBottom", true, [220, 160, 150, 100], [222, 162], { pages: ["One"], selectedPage: 0 });
+    const controls = [form, frame, inner, child, pages, hidden, under];
+    page.send({ type: "shown", version: 1, result: { picture: { png: "", width: 400, height: 300, scale: 1 }, problem: null, errors: [], controls } });
+
+    const box = element => ["x", "y", "width", "height"].map(name => Number(element.getAttribute(name)));
+    const origins = page.all("pattern").map(pattern => box(pattern).slice(0, 2));
+    // the form, the frame, the frame in it, and the page shown; a page shown over its tabs or beside them can't be told.
+    assert.deepEqual(origins, [[3, 21], [10, 41], [22, 67], [222, 47]]);
+    const areas = page.all("mask").map(box);
+    assert.deepEqual(areas, [[3, 21, 397, 279], [10, 41, 196, 131], [22, 67, 96, 71], [222, 47, 146, 95]]);
+    const holes = page.all("mask").map(mask => mask.children.slice(1).map(box));
+    const boxes = (...of) => of.map(({ bounds }) => Object.values(bounds));
+    assert.deepEqual(holes[0], boxes(frame, inner, child, pages, under));
+    assert.deepEqual(holes[1], boxes(inner, child, pages, under));
+    assert.deepEqual(holes[2], boxes(child, pages, under));
+    assert.equal(page.one(".grid").getAttribute("aria-hidden"), "true");
+
+    // a drag in each lands on that area's dots.
+    for (const [name, area] of [["fraIn", 1], ["opt", 2]]) {
+        page.click(page.box(name));
+        page.press(page.box(name));
+        page.moveTo(13, 11);
+        page.release();
+        const [move] = page.posted.filter(({ type }) => type === "edit").at(-1).action.moves;
+        assert.deepEqual([(move.left - origins[area][0]) % 8, (move.top - origins[area][1]) % 8], [0, 0], name);
+        page.send({ type: "edited", id: page.posted.filter(({ type }) => type === "edit").at(-1).id, version: 1, select: [], problem: "no" });
+    }
+});
+
+test("a container's dots keep to the client area the platform gives, from the same origin", () => {
+    const form = { bounds: { left: 0, top: 0, width: 400, height: 300 } };
+    const frame = { control: id("fra"), isShown: true, isContainer: true, parent: null, pages: [], bounds: { left: 8, top: 24, width: 200, height: 150 }, client: { left: 10, top: 38, width: 196, height: 134 } };
+    const [, area] = gridAreas(form, [frame]);
+    assert.deepEqual([area.origin, area.area], [{ x: 8, y: 24 }, frame.client]);
+    // all zeros: nothing of the container shows.
+    assert.equal(gridAreas(form, [{ ...frame, client: { left: 0, top: 0, width: 0, height: 0 } }]).length, 1);
+});
+
+test("a control with pages and a client area has its dots, wherever its tabs are", () => {
+    const form = { bounds: { left: 0, top: 0, width: 400, height: 300 } };
+    const pages = { control: id("mpg"), isShown: true, isContainer: true, parent: null, pages: ["One"], bounds: { left: 8, top: 24, width: 100, height: 80 }, inside: { left: 10, top: 26 }, client: { left: 10, top: 26, width: 96, height: 60 } };
+    assert.deepEqual(gridAreas(form, [pages])[1].area, pages.client);
+    assert.equal(gridAreas(form, [{ ...pages, client: null }]).length, 1);
+});
+
+test("Snap to grid and Show grid are each their own, both on at first", () => {
+    const page = open();
+    const [snap, grid] = page.one(".toolbar").querySelectorAll("input");
+    assert.deepEqual([snap.checked, grid.checked, page.all("pattern").length], [true, true, 1]);
+    const check = (box, on) => {
+        box.checked = on;
+        box.fire("change");
+    };
+    check(grid, false);
+    assert.deepEqual([snap.checked, page.all("pattern").length], [true, 0]);
+    check(snap, false);
+    check(grid, true);
+    assert.deepEqual([snap.checked, page.all("pattern").length], [false, 1]);
+    assert.deepEqual(kept(page), [{ grid: false }, { snap: false }, { grid: true }]);
+});
+
+test("a platform that doesn't edit has no dots", () => {
+    const page = open();
+    page.send({ type: "platform", canEdit: false, canCode: false });
+    assert.equal(page.all("pattern").length, 0);
+});
+
+test("the two checkboxes are as they were left in the next designer", async () => {
+    const designer = await openDesigner([button("cmdOK", 8)]);
+    for (const box of designer.page.one(".toolbar").querySelectorAll("input")) {
+        box.checked = false;
+        box.fire("change");
+    }
+    await designer.settle();
+    const next = designer.openAnother();
+    await designer.settle();
+    assert.deepEqual(next.one(".toolbar").querySelectorAll("input").map(box => box.checked), [false, false]);
+    assert.equal(next.all("pattern").length, 0);
 });
 
 test("the marks follow a handler that is written and a rename, and the focus stays on the event", async () => {
