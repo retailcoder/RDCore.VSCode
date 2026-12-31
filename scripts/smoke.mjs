@@ -27,6 +27,8 @@ const platformRoot = option("--platform-root") ?? process.env.RDCORE_SMOKE_PLATF
 const workspace = path.resolve(option("--workspace") ?? path.join(here, "..", "samples", "hello"));
 const program = path.join(workspace, "src", "Program.bas");
 const greeterClass = path.join(workspace, "src", "Greeter.cls");
+// one spelling of the folder for --workspace, rootUri and the workspace folder, as the extension gives the platform one.
+const workspaceUri = pathToFileURL(workspace).href;
 
 const failures = [];
 const started = [];
@@ -172,7 +174,7 @@ const vscodeLikeCapabilities = {
 
 async function smokeLanguageServer() {
     section("Language server");
-    const prepared = launch.prepareLanguageServer(platformRoot, workspace, process.pid);
+    const prepared = launch.prepareLanguageServer(platformRoot, workspaceUri, process.pid);
     log(`spawn ${prepared.executable} ${prepared.args.join(" ")}`);
     log(`env ${launch.PlatformRootEnvironmentVariable}=${prepared.env[launch.PlatformRootEnvironmentVariable]}`);
     const child = spawn(prepared.executable, prepared.args, { cwd: prepared.cwd, env: prepared.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
@@ -208,7 +210,7 @@ async function smokeLanguageServer() {
             } else if (message.method === "workspace/configuration") {
                 result = (message.params?.items ?? []).map(() => null);
             } else if (message.method === "workspace/workspaceFolders") {
-                result = [{ uri: launch.folderUri(workspace), name: path.basename(workspace) }];
+                result = [{ uri: workspaceUri, name: path.basename(workspace) }];
             }
             connection.send({ jsonrpc: "2.0", id: message.id, result });
             return;
@@ -234,8 +236,8 @@ async function smokeLanguageServer() {
         clientInfo: { name: "rdcore-vscode smoke", version: "0.1.0" },
         locale: "en",
         rootPath: workspace,
-        rootUri: launch.folderUri(workspace),
-        workspaceFolders: [{ uri: launch.folderUri(workspace), name: path.basename(workspace) }],
+        rootUri: workspaceUri,
+        workspaceFolders: [{ uri: workspaceUri, name: path.basename(workspace) }],
         capabilities: vscodeLikeCapabilities,
         trace: "off",
     });
@@ -350,7 +352,7 @@ async function smokeLanguageServer() {
 
 async function smokeDebugAdapter() {
     section("Debug adapter");
-    const prepared = launch.prepareDebugAdapter(platformRoot, workspace);
+    const prepared = launch.prepareDebugAdapter(platformRoot, workspaceUri);
     log(`spawn ${prepared.executable} ${prepared.args.join(" ")}`);
     const child = spawn(prepared.executable, prepared.args, { cwd: prepared.cwd, env: prepared.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const entry = track(child, "debug adapter");

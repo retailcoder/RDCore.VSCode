@@ -45,6 +45,8 @@ function outsideFile(name) {
 
 const workspace = path.join(scratch, "workspace");
 fs.mkdirSync(workspace, { recursive: true });
+// a URI the launch passes on as it is, however it is spelled.
+const workspaceUri = "file:///c%3A/a%20folder";
 
 for (const [layout, hostService] of [
     ["rdc at the platform root", exe("rdc")],
@@ -54,17 +56,17 @@ for (const [layout, hostService] of [
         const root = platform(`layout-${hostService.length}`, { hostService, langService: LanguageServer, parseServer: ParseServer });
         const server = fs.realpathSync.native(path.join(root, LanguageServer));
 
-        const ls = launch.prepareLanguageServer(root, workspace, 4242);
+        const ls = launch.prepareLanguageServer(root, workspaceUri, 4242);
         assert.equal(ls.executable, server);
         assert.equal(ls.cwd, path.dirname(server));
         assert.equal(ls.env[launch.PlatformRootEnvironmentVariable], root);
-        assert.deepEqual(ls.args, ["--pipe-name", ls.pipeName, "--workspace", launch.folderUri(workspace), "--client-process-id", "4242"]);
+        assert.deepEqual(ls.args, ["--pipe-name", ls.pipeName, "--workspace", workspaceUri, "--client-process-id", "4242"]);
 
-        const dap = launch.prepareDebugAdapter(root, workspace);
+        const dap = launch.prepareDebugAdapter(root, workspaceUri);
         assert.equal(dap.executable, server);
         assert.equal(dap.cwd, path.dirname(server));
         assert.equal(dap.env[launch.PlatformRootEnvironmentVariable], root);
-        assert.deepEqual(dap.args, [launch.DebugAdapterSwitch, "--workspace", launch.folderUri(workspace)]);
+        assert.deepEqual(dap.args, [launch.DebugAdapterSwitch, "--workspace", workspaceUri]);
 
         // F5 with no folder open: the adapter is told no workspace, and starts on a scratch one of its own.
         assert.deepEqual(launch.prepareDebugAdapter(root).args, [launch.DebugAdapterSwitch]);
@@ -91,7 +93,7 @@ for (const property of ["hostService", "parseServer"]) {
         manifest[property] = `../outside/${path.basename(outsideFile(path.basename(manifest[property])))}`;
         const root = platform(`outside-${property}`, manifest);
 
-        for (const prepare of [() => launch.prepareLanguageServer(root, workspace), () => launch.prepareDebugAdapter(root, workspace)]) {
+        for (const prepare of [() => launch.prepareLanguageServer(root, workspaceUri), () => launch.prepareDebugAdapter(root, workspaceUri)]) {
             assert.throws(prepare, error => error instanceof launch.PlatformRootError && error.message.includes(property));
         }
     });
