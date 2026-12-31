@@ -122,8 +122,15 @@ La plateforme dessine le formulaire : l'image montre donc les contrôles comme R
 | RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, et change leurs propriétés. |
 | Une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
 
+RDCore v0.8.0-alpha ou une version ultérieure ajoute ce que décrit [le code d'un formulaire](#le-code-dun-formulaire). Avec une version antérieure, ces commandes et ces contrôles ne sont pas affichés.
+
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
+- **Panneaux :** glissez la bordure de la boîte à outils ou des propriétés pour changer sa largeur, ou déplacez-la avec les flèches, Début et Fin. Une boîte à outils étroite n'affiche que ses icônes, comme les onglets des propriétés quand leurs noms n'y tiennent pas. Dans un éditeur étroit, les panneaux rétrécissent avant le dessin.
+- **Propriétés :** l'onglet **Par catégorie** les affiche en groupes, et l'onglet **De A à Z** en une seule liste.
+- **Couleurs :** la flèche d'une propriété de couleur, un clic dans son champ ou Alt+Bas affiche la liste des couleurs système, que la saisie filtre. Vous pouvez aussi taper une couleur, comme `#336699`, ou cliquer sur le carré devant la valeur pour en choisir une. Le carré d'une couleur système est vide, avec une ligne en travers.
+- **Grille :** **Afficher la grille** dessine un point à chaque endroit du formulaire, et de ses conteneurs, où les contrôles s'alignent; c'est **Aligner sur la grille** qui aligne les déplacements et les tailles. Ce sont deux boutons à bascule de la barre, qui restent comme vous les avez laissés.
+- **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
 
@@ -138,7 +145,16 @@ Les touches sur l'image sont :
 | Suppr | Supprime la sélection |
 | Échap | Abandonne un glissement, ou va à la liste des contrôles |
 
-Décochez **Aligner sur la grille** pour désactiver la grille. Pour renommer un contrôle, renommez-le dans le code.
+Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alignement sur la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
+
+### Le code d'un formulaire
+
+- **Procédures d'événement :** double-cliquez sur un contrôle ou sur le formulaire, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
+- **Événements :** l'onglet **Événements** contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. Le bouton **…** d'un événement, un double-clic sur sa ligne ou Entrée mène à sa procédure, que la plateforme écrit quand le module n'en a pas.
+- **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations. Le formulaire se renomme de la même façon, et ses deux fichiers avec lui.
+- **Police :** le bouton à côté d'une police ouvre une boîte de dialogue avec son nom, sa taille et ses styles.
+- **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche, à côté de chaque contrôle où la touche Tab s'arrête, son rang.
+- **Nouveau formulaire :** **RDCore: Nouveau formulaire…** est dans la palette de commandes, le menu **New File…** et le menu contextuel d'un dossier dans l'explorateur; le bouton **+** en haut d'un concepteur crée un formulaire dans le dossier du formulaire ouvert. La commande demande un nom, crée le `.rdform` et le `.xaml` ensemble, si bien qu'une seule annulation retire les deux, et ouvre le concepteur.
 
 ## Déboguer
 

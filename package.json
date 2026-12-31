@@ -2,7 +2,7 @@
   "name": "rdcore-vscode",
   "displayName": "RDCore",
   "description": "%extension.description%",
-  "version": "0.1.10",
+  "version": "0.8.0",
   "publisher": "rubberduck-vba",
   "license": "GPL-3.0-or-later",
   "private": true,
@@ -536,6 +536,22 @@
         "title": "%command.openFormText.title%",
         "category": "RDCore",
         "icon": "$(go-to-file)"
+      },
+      {
+        "command": "rdcore.designer.renameControl",
+        "title": "%command.renameControl.title%",
+        "category": "RDCore"
+      },
+      {
+        "command": "rdcore.newForm",
+        "title": "%command.newForm.title%",
+        "category": "RDCore"
+      },
+      {
+        "command": "rdcore.newFormBeside",
+        "title": "%command.newForm.title%",
+        "category": "RDCore",
+        "icon": "$(add)"
       }
     ],
     "customEditors": [
@@ -558,12 +574,48 @@
           "group": "navigation"
         },
         {
+          "command": "rdcore.newFormBeside",
+          "when": "activeCustomEditorId == rdcore.formDesigner && rdcore.canCreateForms",
+          "group": "navigation@1"
+        },
+        {
           "command": "rdcore.openFormText",
           "when": "activeCustomEditorId == rdcore.formDesigner",
-          "group": "navigation"
+          "group": "navigation@2"
+        }
+      ],
+      "file/newFile": [
+        {
+          "command": "rdcore.newForm",
+          "when": "rdcore.canCreateForms"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "rdcore.newForm",
+          "when": "rdcore.canCreateForms && explorerResourceIsFolder",
+          "group": "navigation@10"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "rdcore.designer.renameControl",
+          "when": "webviewId == 'rdcore.formDesigner' && webviewSection == 'control'"
         }
       ],
       "commandPalette": [
+        {
+          "command": "rdcore.newForm",
+          "when": "rdcore.canCreateForms"
+        },
+        {
+          "command": "rdcore.designer.renameControl",
+          "when": "false"
+        },
+        {
+          "command": "rdcore.newFormBeside",
+          "when": "false"
+        },
         {
           "command": "rdcore.openFormText",
           "when": "activeCustomEditorId == rdcore.formDesigner"

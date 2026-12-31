@@ -6,10 +6,18 @@ export const PropertiesMethod = "rdcore/designer/properties";
 export const ToolboxMethod = "rdcore/designer/toolbox";
 export const EditMethod = "rdcore/designer/edit";
 export const HandlerMethod = "rdcore/designer/handler";
+export const EventsMethod = "rdcore/designer/events";
+export const RenameMethod = "rdcore/designer/rename";
+export const NewFormMethod = "rdcore/designer/newForm";
+
+/** The property that names a control: it is changed by the rename, so that the code follows. */
+export const NameProperty = "Name";
 
 /** The designer's version on a platform that shows a form, and on one that edits it too. */
 export const PreviewVersion = 1;
 export const EditingVersion = 2;
+/** The version on a platform whose designer reaches the code: handlers, events, rename and new forms. */
+export const CodeVersion = 3;
 
 /** A control of a form: its name, and its index in a control array. The form itself is null. */
 export interface ControlId {
@@ -41,6 +49,8 @@ export interface TextEdit {
 
 export interface FormControl {
     readonly control: ControlId;
+    /** The control's name as the text has it, which the editor adds for the page: `control` is the page's key for it (designerNames.ts). */
+    readonly title?: string;
     readonly className: string;
     readonly parent: ControlId | null;
     readonly page: number | null;
@@ -54,8 +64,13 @@ export interface FormControl {
     readonly standIn: string | null;
     /** Where the control's element is in the text. A platform may leave it out. */
     readonly range?: TextRange | null;
+    /** The control's turn in the order of the Tab key, as the form runs, and whether the key stops on it. A platform may leave them out. */
+    readonly tabIndex?: number | null;
+    readonly isTabStop?: boolean;
     /** Where a container's children count from, in the picture. A platform may leave it out. */
     readonly inside?: { readonly left: number; readonly top: number } | null;
+    /** A container's client area, in the picture: inside its border and under its caption or its tabs. A platform may leave it out. */
+    readonly client?: Bounds | null;
 }
 
 /** The form itself, as the platform shows it: a control with no name, whose bounds are its client area, below a menu bar if it has one. */
@@ -93,6 +108,18 @@ export interface PropertyChoice {
     readonly label: string;
 }
 
+export interface FormFont {
+    readonly name: string;
+    /** In points. */
+    readonly size: number;
+    /** For a reader of the font, it wins over isBold. */
+    readonly weight: number;
+    readonly isBold: boolean;
+    readonly isItalic: boolean;
+    readonly isUnderline: boolean;
+    readonly isStrikethrough: boolean;
+}
+
 export interface FormProperty {
     readonly name: string;
     readonly category: string;
@@ -104,6 +131,8 @@ export interface FormProperty {
     readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "none";
     readonly choices: readonly PropertyChoice[];
     readonly isReadOnly: boolean;
+    /** The font of a font property, on a platform that edits it: nothing when the controls differ. */
+    readonly font?: FormFont | null;
 }
 
 export interface PropertiesResult {
@@ -117,6 +146,8 @@ export interface ToolboxClass {
     readonly group: string;
     readonly width: number;
     readonly height: number;
+    /** SVG path data in a box of 16 by 16; empty, or not there, from a platform that sends no icons. */
+    readonly icon?: string;
 }
 
 export interface Move extends Bounds {
@@ -130,7 +161,8 @@ export type EditAction =
         readonly left: number; readonly top: number; readonly width: number | null; readonly height: number | null;
     }
     | { readonly kind: "delete"; readonly controls: readonly ControlId[] }
-    | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null };
+    // a font is set whole, with no value; with neither, the property goes back to its default.
+    | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null; readonly font?: FormFont };
 
 export interface EditResult {
     readonly edits: readonly TextEdit[];
@@ -148,6 +180,89 @@ export interface HandlerResult {
     readonly position: TextPosition | null;
     // an LSP WorkspaceEdit, which the language client applies.
     readonly edit: object | null;
+    /** The version of the module the position and the edit are of: null when it isn't open, and left out by a platform that doesn't say. */
+    readonly version?: number | null;
+    readonly problem: string | null;
+}
+
+export interface FormEvent {
+    readonly name: string;
+    readonly description: string;
+    readonly isDefault: boolean;
+    /** Whether the module has the procedure already. */
+    readonly isHandled: boolean;
+}
+
+export interface EventsResult {
+    readonly events: readonly FormEvent[];
+    readonly problem: string | null;
+}
+
+/** What renaming a control, or the form, changes, and the control under its new name. */
+export interface RenameResult {
+    // an LSP WorkspaceEdit of document changes, the versions included: renaming the form renames its files.
+    readonly edit: object | null;
+    readonly select: ControlId | null;
+    readonly problem: string | null;
+}
+
+/** The fields of a request that name controls, whichever the request is. */
+export interface AboutControls {
+    readonly control?: ControlId | null;
+    readonly controls?: readonly ControlId[];
+    readonly pages?: readonly SelectedPage[];
+    readonly action?: EditAction;
+}
+
+/** A request about the same controls under other ids. */
+export function withControls<T extends AboutControls>(params: T, to: (control: ControlId) => ControlId): T {
+    const { control, controls, pages, action } = params;
+    return {
+        ...params,
+        ...(control && { control: to(control) }),
+        ...(controls && { controls: controls.map(to) }),
+        ...(pages && { pages: pages.map(chosen => ({ ...chosen, control: to(chosen.control) })) }),
+        ...(action && { action: actionWith(action, to) }),
+    };
+}
+
+function actionWith(action: EditAction, to: (control: ControlId) => ControlId): EditAction {
+    switch (action.kind) {
+        case "place":
+            return { ...action, moves: action.moves.map(move => ({ ...move, control: move.control && to(move.control) })) };
+        case "add":
+            return { ...action, container: action.container && to(action.container) };
+        default:
+            return { ...action, controls: action.controls.map(to) };
+    }
+}
+
+/** The folded groups of the toolbox and the properties once one is folded or opened. */
+export function withFold(folded: readonly string[], group: string, isFolded: boolean): string[] {
+    const others = folded.filter(other => other !== group);
+    return isFolded ? [...others, group] : others;
+}
+
+/** The font to set for what a dialog gave, over the font there was: the weight stays unless bold was changed, and then it is bold's or normal's. */
+export function fontToSet(was: FormFont | null, chosen: Omit<FormFont, "weight">): FormFont {
+    return { ...chosen, weight: was && was.isBold === chosen.isBold ? was.weight : chosen.isBold ? 700 : 400 };
+}
+
+/** The number shown beside a control in the tab order: nothing for one the Tab key passes by. */
+export function tabNumber(control: Pick<FormControl, "tabIndex" | "isTabStop">): number | undefined {
+    return control.isTabStop && typeof control.tabIndex === "number" ? control.tabIndex : undefined;
+}
+
+export interface NewFile {
+    readonly uri: string;
+    readonly text: string;
+}
+
+/** A new form's name, the one proposed or given, its files, none when only proposing, and its document to open. */
+export interface NewFormResult {
+    readonly name: string;
+    readonly files: readonly NewFile[];
+    readonly open: string | null;
     readonly problem: string | null;
 }
 
@@ -168,29 +283,90 @@ export type PageStrings = Readonly<Record<
     | "toolbox"
     | "toolHint"
     | "snap"
+    | "showGrid"
     | "delete"
     | "reset"
-    | "keys", string>>;
+    | "keys"
+    | "codeKeys"
+    | "toolboxWidth"
+    | "propertiesWidth"
+    | "byCategory"
+    | "byName"
+    | "events"
+    | "oneControl"
+    | "goToHandler"
+    | "writeHandler"
+    | "defaultEvent"
+    | "defaultSpoken"
+    | "handled"
+    | "fontOf"
+    | "changeFont"
+    | "colorOf"
+    | "pickColor"
+    | "choicesOf"
+    | "fontName"
+    | "fontSize"
+    | "bold"
+    | "italic"
+    | "underline"
+    | "strikethrough"
+    | "sample"
+    | "ok"
+    | "cancel"
+    | "tabOrder"
+    | "tabStop"
+    | "renamingForm", string>>;
 
-/** What the page asks of the editor. */
+/** The tabs of the side panel: the properties by category, the properties by name, and the events. */
+export type PanelTab = "category" | "name" | "events";
+
+/** What the user made of the panels beside the drawing, kept from one form and one session to the next. */
+export interface Panels {
+    /** The widths, in pixels. */
+    readonly toolbox: number;
+    readonly properties: number;
+    readonly tab: PanelTab;
+    /** Whether moves and sizes snap to the grid, and whether its dots show. */
+    readonly snap: boolean;
+    readonly grid: boolean;
+}
+
+export const DefaultPanels: Panels = { toolbox: 140, properties: 290, tab: "category", snap: true, grid: true };
+
+/** What the page asks of the editor. In both directions a control is the page's key for it, which a rename doesn't change (designerNames.ts). */
 export type FromPage =
     | { readonly type: "ready"; readonly scale: number }
     | { readonly type: "scale"; readonly scale: number }
     | { readonly type: "select"; readonly controls: readonly ControlId[]; readonly reveal: boolean }
     | { readonly type: "page"; readonly control: ControlId; readonly page: number }
     | { readonly type: "edit"; readonly id: number; readonly action: EditAction }
-    | { readonly type: "handler"; readonly control: ControlId | null }
+    | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
+    | { readonly type: "rename"; readonly id: number; readonly control: ControlId | null; readonly newName: string }
+    | { readonly type: "askName"; readonly control: ControlId | null }
+    | { readonly type: "fold"; readonly group: string; readonly folded: boolean }
+    | { readonly type: "panels"; readonly panels: Partial<Panels> }
+    // the property the user is on while the form is renamed: VS Code opens another page for it, which goes on from there.
+    | { readonly type: "place"; readonly property: string }
     | { readonly type: "openText"; readonly at: TextPosition | null };
 
 /** What the editor tells the page. A picture carries the version of the text it shows, and an answered edit the version it left the text at. */
 export type ToPage =
-    | { readonly type: "platform"; readonly canEdit: boolean }
+    | { readonly type: "platform"; readonly canEdit: boolean; readonly canCode: boolean }
     | { readonly type: "shown"; readonly version: number; readonly result: ShowResult }
     | { readonly type: "problem"; readonly problem: string | null }
     | { readonly type: "properties"; readonly controls: readonly ControlId[]; readonly result: PropertiesResult }
     | { readonly type: "toolbox"; readonly classes: readonly ToolboxClass[] }
+    | { readonly type: "events"; readonly control: ControlId | null; readonly result: EventsResult }
     | { readonly type: "edited"; readonly id: number; readonly version: number; readonly select: readonly ControlId[]; readonly problem: string | null }
-    | { readonly type: "select"; readonly control: ControlId };
+    | { readonly type: "select"; readonly control: ControlId }
+    | { readonly type: "folded"; readonly groups: readonly string[] }
+    | { readonly type: "panels"; readonly panels: Panels }
+    // where the user was when the form was renamed: on a property, or on the drawing.
+    | { readonly type: "resume"; readonly property: string | null }
+    // what came of going to a handler: the platform's refusal, or nothing when it worked.
+    | { readonly type: "handled"; readonly problem: string | null }
+    // the editor's context menu asks to rename what is selected.
+    | { readonly type: "askRename" };
 
 /**
  * The designer's version a language server announces in its initialize result (capabilities.experimental.designer.version): 0 when it has none, as an
@@ -202,9 +378,29 @@ export function designerVersion(capabilities: unknown): number {
     return typeof version === "number" ? version : 0;
 }
 
+/** Whether an LSP WorkspaceEdit was made from another version of an open document than the one there is now. */
+export function isStale(edit: object, versionOf: (uri: string) => number | undefined): boolean {
+    const { documentChanges } = edit as { documentChanges?: readonly { textDocument?: { uri: string; version: number | null } }[] };
+    return (documentChanges ?? []).some(({ textDocument }) => {
+        const now = textDocument && versionOf(textDocument.uri);
+        return now !== undefined && typeof textDocument!.version === "number" && textDocument!.version !== now;
+    });
+}
+
 /** A control as one string, to compare it and to keep it in a map. */
 export function keyOf(control: ControlId | null): string {
     return control === null ? "" : control.index === null || control.index === undefined ? control.name : `${control.name}(${control.index})`;
+}
+
+/** The control as the user knows it. */
+export function titleOf(control: FormControl): string {
+    return control.title ?? keyOf(control.control);
+}
+
+/** The URI an LSP WorkspaceEdit renames a file to, or nothing when it doesn't rename that file. */
+export function movedTo(edit: object, isFile: (uri: string) => boolean): string | undefined {
+    const { documentChanges } = edit as { documentChanges?: readonly { kind?: string; oldUri?: string; newUri?: string }[] };
+    return documentChanges?.find(({ kind, oldUri }) => kind === "rename" && isFile(oldUri!))?.newUri;
 }
 
 /** The path of a form's document from its module's (.rdform to .xaml), or of its module from its document's; nothing for another file. */

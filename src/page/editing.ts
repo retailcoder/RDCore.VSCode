@@ -1,7 +1,9 @@
 // Editing on the page: moves and sizes by mouse and keys, the toolbox, delete. The page moves boxes by itself while the user drags; the platform is
 // asked once, when they let go, and decides what the text becomes.
-import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type ToolboxClass, keyOf } from "../designer";
-import { el, format, setAttributes } from "./dom";
+import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type Panels, type ToolboxClass, keyOf } from "../designer";
+import { BarIcons } from "./barIcons";
+import { el, icon, setAttributes } from "./dom";
+import { Kept, keep } from "./keep";
 import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
 
@@ -22,6 +24,7 @@ interface Drag {
 
 export class Editing {
     private canEdit = false;
+    private canCode = false;
     private snapping = true;
     private armed: ToolboxClass | undefined;
     private drag: Drag | undefined;
@@ -32,9 +35,14 @@ export class Editing {
     private stepped: readonly Move[] | undefined;
 
     private readonly tools = el("div", { class: "tools" });
-    private readonly toolbox: HTMLElement;
+    private readonly keptTools = new Kept<HTMLButtonElement>();
+    private readonly keptGroups = new Kept<HTMLElement>();
+    readonly toolbox: HTMLElement;
     private readonly toolbar: HTMLElement;
     private readonly deleteButton: HTMLButtonElement;
+    private readonly tabButton: HTMLButtonElement;
+    private readonly snapButton: HTMLButtonElement;
+    private readonly gridButton: HTMLButtonElement;
     private readonly handles = el("div", { class: "handles", "aria-hidden": "true" }, ...Handles.map(handle => {
         const element = el("div", { class: `handle ${handle}` });
         element.dataset.handle = handle;
@@ -46,13 +54,27 @@ export class Editing {
 
     constructor(private readonly page: Page) {
         const { strings, surface } = page;
-        const grid = el("input", { type: "checkbox", checked: true });
-        grid.addEventListener("change", () => (this.snapping = grid.checked));
-        this.deleteButton = this.button(strings.delete, () => this.delete());
+        this.deleteButton = this.button(BarIcons.delete, strings.delete, () => this.delete());
+        this.tabButton = this.button(BarIcons.tabOrder, strings.tabOrder, () => page.showTabOrder(!pressed(this.tabButton)));
+        press(this.tabButton, page.tabOrder);
+        this.snapButton = this.button(BarIcons.snap, strings.snap, () => {
+            this.snapping = !this.snapping;
+            press(this.snapButton, this.snapping);
+            page.keepGrid({ snap: this.snapping });
+        });
+        press(this.snapButton, this.snapping);
+        this.gridButton = this.button(BarIcons.grid, strings.showGrid, () => {
+            const grid = !pressed(this.gridButton);
+            press(this.gridButton, grid);
+            page.keepGrid({ grid });
+        });
+        press(this.gridButton, true);
         this.toolbar = el("div", { class: "toolbar", role: "toolbar", "aria-label": strings.designer },
-            el("label", {}, grid, strings.snap),
-            this.deleteButton);
-        this.toolbox = el("aside", { class: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
+            this.deleteButton,
+            el("span", { class: "separator", role: "separator", "aria-orientation": "vertical" }),
+            this.tabButton,
+            el("span", { class: "group" }, this.snapButton, this.gridButton));
+        this.toolbox = el("aside", { class: "toolbox", id: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
 
         surface.append(this.handles, this.rubber, this.measure);
         document.body.append(this.ghost);
@@ -62,7 +84,7 @@ export class Editing {
 
         surface.addEventListener("pointerdown", event => this.pressed(event));
         surface.addEventListener("dblclick", event => {
-            if (this.canEdit && !(event.target as HTMLElement).dataset.handle) {
+            if (this.canCode && !(event.target as HTMLElement).dataset.handle) {
                 this.openHandler();
             }
         });
@@ -80,7 +102,7 @@ export class Editing {
                 this.arm(undefined);
             }
         }, { capture: true });
-        this.enable(false);
+        this.enable(false, false);
     }
 
     get enabled(): boolean {
@@ -88,35 +110,66 @@ export class Editing {
     }
 
     /** Shows the tools on a platform that edits, and nothing of them on one that doesn't. */
-    enable(canEdit: boolean): void {
+    enable(canEdit: boolean, canCode: boolean): void {
         this.canEdit = canEdit;
+        this.canCode = canCode;
+        this.tabButton.hidden = !canCode;
         if (canEdit) {
-            document.body.prepend(this.toolbar);
-            this.page.body.prepend(this.toolbox);
+            // put in once: taken out and put back, what the user is pressing there would lose its click.
+            if (!document.body.contains(this.toolbar)) {
+                document.body.prepend(this.toolbar);
+                this.page.body.prepend(this.toolbox, this.page.toolboxBorder.element);
+            }
         } else {
             this.cancel();
             this.toolbar.remove();
             this.toolbox.remove();
+            this.page.toolboxBorder.element.remove();
         }
-        this.page.surface.setAttribute("aria-description", canEdit ? this.page.strings.keys : "");
+        const { keys, codeKeys } = this.page.strings;
+        this.page.surface.setAttribute("aria-description", canEdit ? (canCode ? `${keys} ${codeKeys}` : keys) : "");
         this.drawHandles();
     }
 
-    showToolbox(classes: readonly ToolboxClass[]): void {
-        this.arm(undefined);
-        this.tools.replaceChildren(...[...Map.groupBy(classes, tool => tool.group)].map(([group, tools]) =>
-            el("div", { role: "group", "aria-label": group }, el("div", { class: "category" }, group), ...tools.map(tool => this.tool(tool)))));
+    /** Shows the two toggles of the grid as the editor has kept them. */
+    showChoices({ snap, grid }: Panels): void {
+        this.snapping = snap;
+        press(this.snapButton, snap);
+        press(this.gridButton, grid);
     }
 
-    private button(label: string, run: () => void): HTMLButtonElement {
-        const button = el("button", { type: "button" }, label);
+    /** Shows the toggle of the tab order as it is. */
+    pressTabOrder(on: boolean): void {
+        press(this.tabButton, on);
+    }
+
+    showToolbox(classes: readonly ToolboxClass[]): void {
+        const take = this.keptTools.draw();
+        const group = this.keptGroups.draw();
+        keep(this.tools, [...Map.groupBy(classes, tool => tool.group)].map(([name, tools]) => {
+            const made = group(name, () => this.page.folds.group("toolbox", name, []));
+            // a tool that is the same in all it says stays; another is made again.
+            keep(made.querySelector(".content")!, tools.map(tool => take(JSON.stringify(tool), () => this.tool(tool))));
+            return made;
+        }));
+        // a chosen tool stays chosen for as long as it is there.
+        if (this.armed && !classes.some(tool => JSON.stringify(tool) === JSON.stringify(this.armed))) {
+            this.arm(undefined);
+        }
+    }
+
+    // a button of the bar: square, its icon alone. Its name is its tooltip, which shows while it is disabled too.
+    private button(shape: string, name: string, run: () => void): HTMLButtonElement {
+        const button = el("button", { type: "button", "aria-label": name, title: name }, icon(shape));
         button.addEventListener("click", run);
         return button;
     }
 
     // a tool is dragged onto the form, or chosen and then drawn on it; with the keyboard, or a double-click, its control goes on the form at once.
-    private tool(tool: ToolboxClass): HTMLElement {
-        const button = el("button", { type: "button", class: "tool", "aria-pressed": "false", title: format(this.page.strings.toolHint, tool.label) }, tool.label);
+    private tool(tool: ToolboxClass): HTMLButtonElement {
+        // a narrow toolbox shows the icon only, and the name of a tool that has none. The platform's text is only ever an attribute.
+        const button = el("button", { type: "button", class: tool.icon ? "tool" : "tool plain", "aria-pressed": "false", "aria-label": tool.label, title: `${tool.label}\n${this.page.strings.toolHint}` },
+            icon(tool.icon), el("span", {}, tool.label));
         button.dataset.className = tool.className;
         button.addEventListener("pointerdown", event => {
             if (event.button === 0) {
@@ -404,7 +457,7 @@ export class Editing {
     }
 
     private openHandler(): void {
-        this.page.post({ type: "handler", control: this.page.selected().at(-1)?.control ?? null });
+        this.page.post({ type: "handler", control: this.page.selected().at(-1)?.control ?? null, event: null });
     }
 
     private key(event: KeyboardEvent): void {
@@ -420,8 +473,10 @@ export class Editing {
             this.sendSteps();
             if (event.key === "Delete" && !event.ctrlKey && !event.shiftKey) {
                 this.delete();
-            } else if (event.key === "Enter" && !event.ctrlKey) {
+            } else if (event.key === "Enter" && !event.ctrlKey && this.canCode) {
                 this.openHandler();
+            } else if (event.key === "F2" && !event.ctrlKey && this.canCode) {
+                this.page.askName();
             } else if (event.key === "Tab" && !event.ctrlKey) {
                 this.page.walk(event.shiftKey ? -1 : 1);
             } else if (event.key === "Escape") {
@@ -501,6 +556,14 @@ export class Editing {
         this.handles.classList.toggle("narrow", box.width < MiddleHandles);
         setAttributes(this.deleteButton, { disabled: isForm });
     }
+}
+
+function pressed(toggle: HTMLButtonElement): boolean {
+    return toggle.getAttribute("aria-pressed") === "true";
+}
+
+function press(toggle: HTMLButtonElement, on: boolean): void {
+    toggle.setAttribute("aria-pressed", String(on));
 }
 
 function round(value: number): number {
