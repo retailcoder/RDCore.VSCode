@@ -19,6 +19,8 @@ export class PropertyList {
     private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
     // the field whose text the user is changing, or whose list or picker is open: the list of properties is not made again under it.
     private typing: HTMLElement | undefined;
+    // whether it waits to be made again: making it for nothing would take away what the user is pressing as they leave the field.
+    private isDue = false;
     private byCategory = true;
     private held = false;
 
@@ -38,7 +40,7 @@ export class PropertyList {
     // what came meanwhile is drawn, once the focus is where it goes.
     private letGo(): void {
         this.typing = undefined;
-        setTimeout(() => this.draw());
+        setTimeout(() => this.isDue && this.draw());
     }
 
     enable(canEdit: boolean, canCode: boolean): void {
@@ -109,6 +111,7 @@ export class PropertyList {
     }
 
     private draw(): void {
+        this.isDue = this.typing !== undefined;
         if (!this.last || this.typing) {
             return;
         }

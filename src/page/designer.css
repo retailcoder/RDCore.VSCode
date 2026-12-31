@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 /* the one height of the lists, fields and buttons; a minimum where a larger font may need more. */
-:root { --control-height: 24px; }
+:root { --control-height: 26px; }
 /* the properties and the events are tighter: every row has the same height, and the borders of two rows don't touch. */
 .property, .event { --control-height: 20px; }
 html, body { height: 100%; }

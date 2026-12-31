@@ -16,10 +16,11 @@ export function swatch(value: string, name: string): HTMLElement {
     return square;
 }
 
-/** The colour of a value, which opens the picker; from white for a colour the editor doesn't know. `done` has the colour chosen, once, or nothing. */
+/** The colour of a value, which opens the picker; for a colour the editor doesn't know, from just off white:
+ * the browser says nothing when the colour picked is the one it has, and white is picked from there too. `done` has the colour chosen, once, or nothing. */
 export function picker(value: string, name: string, began: () => void, done: (color?: string) => void): HTMLInputElement {
     const color = colorOf(value);
-    let from = color ?? "#ffffff";
+    let from = color ?? "#fffffe";
     const input = el("input", { type: "color", class: color ? "swatch" : "swatch unknown", "aria-label": name, title: name });
     input.value = from;
     input.addEventListener("click", began);

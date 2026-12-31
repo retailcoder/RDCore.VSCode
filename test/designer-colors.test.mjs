@@ -153,7 +153,7 @@ test("a window that loses the keyboard closes the list and keeps what is typed",
 });
 
 test("a swatch shows a color given by its value, and says that a named one isn't known", () => {
-    for (const [value, shown, unknown] of [["#F0A0b0", "#f0a0b0", false], ["Window", "#ffffff", true], ["#F0A", "#ffffff", true]]) {
+    for (const [value, shown, unknown] of [["#F0A0b0", "#f0a0b0", false], ["Window", "#fffffe", true], ["#F0A", "#fffffe", true]]) {
         const square = swatch(open(value));
         assert.deepEqual([square.getAttribute("type"), square.value, square.classList.contains("unknown"), square.getAttribute("aria-label")], ["color", shown, unknown, "pickColor"]);
     }
@@ -204,6 +204,33 @@ test("a click elsewhere on the page closes the picker and sets its color, once, 
     page.box("txtName").focus();
     square.fire("change");
     assert.deepEqual(sets(page), ["#A0B0C0"]);
+});
+
+test("white can be picked from a color the editor doesn't know, and a picker closed untouched sets nothing", () => {
+    for (const [picked, set] of [["#ffffff", ["#FFFFFF"]], [undefined, []]]) {
+        const page = open("Window");
+        const square = swatch(page);
+        page.click(square);
+        // the browser says nothing of a color that is the one the picker has.
+        if (picked && picked !== square.value) {
+            page.pick(square, picked);
+            square.fire("change");
+        }
+        page.box("txtName").focus();
+        assert.deepEqual(sets(page), set);
+    }
+});
+
+test("leaving a color's field leaves what is pressed in the list of properties where it is", async () => {
+    for (const selector of [".swatch", ".reset"]) {
+        const page = open("#F0F0F0");
+        page.click(entry(page));
+        const pressed = page.row("BackColor").querySelector(selector);
+        page.press(pressed);
+        await settle();
+        assert.ok(page.row("BackColor").querySelector(selector) === pressed, selector);
+        page.release();
+    }
 });
 
 test("the keyboard stays on the swatch when its new color comes", () => {
