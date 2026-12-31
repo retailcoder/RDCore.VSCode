@@ -1,7 +1,7 @@
-// The list of the selection's properties, by category, with the description of the one that has the focus. On a platform that edits, each value has
+// The list of the selection's properties, by category or by name, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
 import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, NameProperty, keyOf } from "../designer";
-import { el, format } from "./dom";
+import { byName, el, format } from "./dom";
 import type { Folds } from "./folds";
 import { askFont } from "./fontDialog";
 
@@ -9,15 +9,16 @@ type SetProperty = (controls: readonly ControlId[], property: string, value: str
 type Rename = (control: ControlId | null, newName: string) => void;
 
 export class PropertyList {
-    private readonly title = el("h2");
     private readonly rows = el("div", { class: "rows" });
     private readonly description = el("div", { class: "description", id: "property-description" });
-    readonly element = el("section", { class: "properties" }, this.title, this.rows, this.description);
+    readonly element = el("section", { class: "properties" }, this.rows, this.description);
     private canEdit = false;
     private canCode = false;
     private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
     // the field whose text the user is changing: the list is not made again under it.
     private typing: HTMLElement | undefined;
+    private byCategory = true;
+    private held = false;
 
     constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename, private readonly folds: Folds) {
         this.rows.addEventListener("focusin", event => this.describe(event.target));
@@ -39,9 +40,47 @@ export class PropertyList {
         this.draw();
     }
 
-    /** Whether the user is in the list: no answer of the platform's takes the focus from it. */
-    get hasFocus(): boolean {
-        return this.element.contains(document.activeElement);
+    /** Shows the properties in their categories, or all by name. */
+    group(byCategory: boolean): void {
+        if (this.byCategory !== byCategory) {
+            this.byCategory = byCategory;
+            this.rows.scrollTop = 0;
+            this.draw();
+        }
+    }
+
+    /** Takes no typing until it is let go: the page is about to go, and what is typed in it with it. */
+    hold(held: boolean): void {
+        this.held = held;
+        for (const field of this.rows.querySelectorAll<HTMLInputElement>("input")) {
+            field.readOnly = held;
+        }
+    }
+
+    /** The property the user is on. */
+    nameAt(target: EventTarget | null): string | undefined {
+        return (target as HTMLElement | null)?.closest<HTMLElement>(".property")?.dataset.name;
+    }
+
+    /** Puts the user on a property, when it is there. */
+    goTo(name: string): boolean {
+        const row = this.rowOf(name);
+        if (row) {
+            const field = this.fieldOf(row);
+            field.focus();
+            if (field instanceof HTMLInputElement) {
+                field.select();
+            }
+        }
+        return row !== undefined;
+    }
+
+    private rowOf(name: string): HTMLElement | undefined {
+        return [...this.rows.querySelectorAll<HTMLElement>(".property")].find(row => row.dataset.name === name);
+    }
+
+    private fieldOf(row: HTMLElement): HTMLElement {
+        return row.querySelector<HTMLElement>("input, select, button.more") ?? row;
     }
 
     /** Whether the user has typed in a field what isn't sent yet. */
@@ -54,9 +93,6 @@ export class PropertyList {
             this.typing = undefined;
         }
         this.last = { controls, result };
-        const [first] = controls;
-        this.title.textContent = !first ? this.strings.form : controls.length > 1 ? format(this.strings.severalControls, controls.length)
-            : keyOf({ ...first, name: result.properties.find(property => property.name === NameProperty)?.value ?? first.name });
         this.draw();
     }
 
@@ -67,21 +103,23 @@ export class PropertyList {
 
         const { controls, result: { properties, problem } } = this.last;
 
-        const categories = Map.groupBy(properties, property => property.category);
-        const focused = this.rows.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>(".property")?.dataset.name : undefined;
+        const focused = this.rows.contains(document.activeElement) ? this.nameAt(document.activeElement) : undefined;
         const focusedGroup = this.rows.contains(document.activeElement) && document.activeElement!.matches(".fold")
             ? document.activeElement!.closest<HTMLElement>("[data-fold]")?.dataset.fold : undefined;
         const { scrollTop } = this.rows;
         const old = this.rows.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement ? document.activeElement : undefined;
-        this.rows.replaceChildren(...[...categories].map(([category, ones]) =>
-            this.folds.group("properties", category, ones.map(property => this.row(controls, property)))));
+        // the categories are in the platform's order; the order of the names is the editor's.
+        this.rows.replaceChildren(...(this.byCategory
+            ? [...Map.groupBy(properties, property => property.category)].map(([category, ones]) =>
+                this.folds.group("properties", category, ones.map(property => this.row(controls, property))))
+            : [...properties].sort(byName).map(property => this.row(controls, property))));
         if (problem) {
             this.rows.prepend(el("p", { role: "status" }, problem));
         }
         this.rows.scrollTop = scrollTop;
-        const again = focused === undefined ? undefined : [...this.rows.querySelectorAll<HTMLElement>(".property")].find(row => row.dataset.name === focused);
+        const again = focused === undefined ? undefined : this.rowOf(focused);
         this.description.textContent = again?.dataset.description ?? "";
-        const field = again?.querySelector<HTMLElement>("input, select, button.more") ?? again;
+        const field = again && this.fieldOf(again);
         field?.focus();
         if (focusedGroup !== undefined) {
             [...this.rows.querySelectorAll<HTMLElement>("[data-fold]")].find(group => group.dataset.fold === focusedGroup)?.querySelector<HTMLElement>(".fold")?.focus();
@@ -175,6 +213,7 @@ export class PropertyList {
             placeholder: value === null ? this.strings.severalValues : undefined,
         });
         input.value = property.display ?? value ?? "";
+        input.readOnly = this.held;
         if (choices.length > 0) {
             const options = el("datalist", { id: list }, ...choices.map(choice => new Option(choice.label, choice.value)));
             input.append(options);

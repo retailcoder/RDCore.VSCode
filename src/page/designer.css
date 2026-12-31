@@ -27,31 +27,28 @@ button, select, input { font: inherit; color: inherit; }
 .box.selected { outline: 1px solid var(--vscode-focusBorder); }
 .box.last { outline-width: 2px; }
 
-.side { display: flex; flex-direction: column; width: 280px; min-width: 200px; border-inline-start: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
-.lists { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 0 0 6px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
-.lists .field { flex: 1 1 220px; min-width: 0; max-width: 420px; }
-.picker { position: relative; flex: 1; min-width: 0; }
-.combo { min-height: 22px; padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); border: 1px solid var(--vscode-dropdown-border, var(--vscode-contrastBorder, transparent)); cursor: pointer; }
-.combo[aria-disabled="true"] { opacity: .5; cursor: default; }
-.popup { position: absolute; z-index: 6; top: 100%; inset-inline: 0; color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); border: 1px solid var(--vscode-focusBorder); }
-.popup ul { max-height: 16em; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.popup li { padding: 2px 8px; cursor: pointer; }
-.popup li.active { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
-.popup li.handled .name { font-weight: 700; }
-.popup li .mark { opacity: .8; }
-.popup li[aria-disabled="true"] { cursor: default; }
-.popup .detail { max-height: 5em; padding: 4px 8px; overflow: auto; border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
-.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* the widths of the panels are the page's (panels.ts). */
+.side { display: flex; flex: none; flex-direction: column; border-inline-start: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
+.border { z-index: 5; flex: none; width: 7px; margin: 0 -3px; cursor: ew-resize; touch-action: none; user-select: none; }
+.border:hover, .border:active, .border:focus-visible { background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder)); }
+.tabs { display: flex; flex: none; margin-top: 6px; padding: 0 4px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+.tab { flex: 1 1 0; min-width: 0; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; opacity: .8; cursor: pointer; }
+.tab:hover { opacity: 1; }
+.tab[aria-selected="true"] { border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); opacity: 1; }
+.panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.event { display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 1px 8px; user-select: none; cursor: default; }
+.event:hover, .event:focus-within, .event:focus { background: var(--vscode-list-hoverBackground); }
+.event .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event.handled .name { font-weight: 700; }
+.event .mark { font-weight: 400; opacity: .8; }
 .field { display: flex; align-items: center; gap: 8px; padding: 6px 8px 0; }
 .field select { flex: 1; min-width: 0; }
 .field label { min-width: 48px; }
 select, input { min-height: 22px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, transparent)); }
-.properties { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.properties h2 { margin: 8px; font-size: inherit; overflow-wrap: anywhere; }
+.properties, .events { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .rows { flex: 1; overflow: auto; }
-.rows dl { margin: 0; }
-.rows p { margin: 0 8px 8px; }
-.category { position: sticky; top: 0; z-index: 1; padding: 3px 8px; font-weight: 600; background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background)); }
+.rows p, .events > p { margin: 8px; }
+.category { position: sticky; top: 0; z-index: 1; padding: 3px 8px; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background)); }
 .fold { display: block; width: 100%; text-align: start; border: 0; cursor: pointer; }
 .fold::before { display: inline-block; width: 1.2em; content: "\25BE"; }
 .fold[aria-expanded="false"]::before { content: "\25B8"; }
@@ -76,8 +73,13 @@ dialog.font .row input { flex: 1; min-width: 0; }
 .buttons button { padding: 3px 14px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
 .buttons button[type="submit"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
 
-.toolbox { width: 150px; overflow: auto; border-inline-end: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
-.toolbox h2 { margin: 8px; font-size: inherit; }
+.toolbox { flex: none; overflow: hidden auto; border-inline-end: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
+.toolbox h2 { margin: 8px; overflow: hidden; font-size: inherit; text-overflow: ellipsis; white-space: nowrap; }
+/* icons only: every tool, as no heading is there to open a folded group, and no scroll bar, which would hide half an icon. */
+.toolbox.icons { scrollbar-width: none; }
+.toolbox.icons :is(h2, .fold, .tool:not(.plain) span, .plain .icon) { display: none; }
+.toolbox.icons .content[hidden] { display: block !important; }
+.toolbox.icons .tool { justify-content: center; padding-inline: 0; }
 .tool { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px; text-align: start; white-space: nowrap; background: none; border: 1px solid transparent; cursor: grab; touch-action: none; }
 .tool .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
 .tool span { overflow: hidden; text-overflow: ellipsis; }
@@ -106,12 +108,3 @@ dialog.font .row input { flex: 1; min-width: 0; }
 .measure { position: absolute; z-index: 4; padding: 1px 6px; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px solid var(--vscode-editorHoverWidget-border); white-space: nowrap; pointer-events: none; }
 .ghost { position: fixed; z-index: 5; padding: 1px 4px; overflow: hidden; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px dashed var(--vscode-focusBorder); opacity: .85; pointer-events: none; }
 .ghost.refused { opacity: .4; }
-
-/* beside the text, there is no room for three columns: the toolbox stays beside the form, and the properties go under them. */
-@media (max-width: 640px) {
-  .body { flex-wrap: wrap; align-content: stretch; }
-  .canvas { flex-basis: 0; height: 55%; }
-  .side { flex: 0 0 100%; min-width: 0; height: 45%; border-inline-start: 0; border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
-  .description { min-height: 3em; }
-  .toolbox { width: 120px; height: 55%; }
-}

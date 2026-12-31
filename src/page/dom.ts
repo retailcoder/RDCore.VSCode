@@ -23,3 +23,8 @@ export function setAttributes(element: Element, attributes: Attributes): void {
 export function format(text: string, ...values: (string | number)[]): string {
     return text.replace(/\{(\d)\}/g, (_, index) => String(values[Number(index)]));
 }
+
+/** The order of names in an alphabetical list, whatever their case. */
+export function byName(a: { readonly name: string }, b: { readonly name: string }): number {
+    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+}

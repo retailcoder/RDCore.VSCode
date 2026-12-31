@@ -12,6 +12,7 @@ import {
     type FormControl,
     type FromPage,
     type PageStrings,
+    type Panels,
     type PropertiesResult,
     type SelectedPage,
     type ShowResult,
@@ -19,6 +20,7 @@ import {
     type TextRange,
     type ToPage,
     type ToolboxResult,
+    DefaultPanels,
     EditMethod,
     CodeVersion,
     EditingVersion,
@@ -44,6 +46,9 @@ const ViewType = "rdcore.formDesigner";
 
 // the key the folded groups of the designer's toolbox and properties are kept under, from one session to the next.
 const FoldedKey = "rdcore.designer.folded";
+
+// the key the widths of the designer's panels and the tab chosen are kept under, as the folded groups.
+const PanelsKey = "rdcore.designer.panels";
 
 // the context keys of the title bars' buttons (package.json): the files that are a form's, and whether the designer is on the active form.
 const FormFilesContext = "rdcore.formFiles";
@@ -74,13 +79,14 @@ export function registerDesigner(context: vscode.ExtensionContext, platform: Des
         platform.onDidChange(offerNewForm),
         vscode.commands.registerCommand("rdcore.newForm", (folder?: vscode.Uri) => makeForm(platform, folder)),
         forms,
+        renamed,
         vscode.window.registerCustomEditorProvider(ViewType, {
             resolveCustomTextEditor: (document, panel) => {
-                const designer = new Designer(context.extensionUri, context.globalState, document, panel, platform);
+                const designer = new Designer(context.extensionUri, context.globalState, document, panel, platform, renamed.placeIn(document.uri));
                 designers.add(designer);
                 panel.onDidDispose(() => {
                     designers.delete(designer);
-                    renamed.closed(document.uri);
+                    renamed.left(designer.uri, designer.place);
                 });
             },
         }, { supportsMultipleEditorsPerDocument: true }),
@@ -244,29 +250,84 @@ class FormFiles implements vscode.Disposable {
 // how long before VS Code tells of a rename it may have closed the designers of the files, in milliseconds.
 const ClosedByRename = 2000;
 
+/** Where the user was in a designer while its form was renamed: on a property, or null for the drawing; nothing when no rename was under way there. */
+type Place = string | null | undefined;
+
 // the designers VS Code closes because their file is renamed: it opens the file again in its default editor, which is the text for a .xaml, and only then
 // tells of the rename. In the active editor, the designer takes that text's place, by the command VS Code has for its own "Reopen Editor With...": no
-// other one replaces an editor whose file has changes, as after an Undo of the rename, without asking to save it. Any other keeps the text.
-class RenamedForms {
-    private readonly closedAt = new Map<string, number>();
+// other one replaces an editor whose file has changes, as after an Undo of the rename, without asking to save it. A tab behind another one waits until it
+// is shown, and so does one with changes in a group that isn't the active one.
+class RenamedForms implements vscode.Disposable {
+    private closed: { readonly uri: string; readonly column: vscode.ViewColumn; readonly at: number }[] = [];
+    // the tabs that have the text in a designer's place.
+    private waiting: { readonly uri: string; readonly column: vscode.ViewColumn }[] = [];
+    private readonly places = new Map<string, Place>();
+    private readonly subscriptions = [
+        vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+            for (const { input, group } of closed) {
+                if (input instanceof vscode.TabInputCustom && input.viewType === ViewType) {
+                    this.closed.push({ uri: input.uri.toString(), column: group.viewColumn, at: Date.now() });
+                }
+            }
+            void this.replace();
+        }),
+        vscode.window.tabGroups.onDidChangeTabGroups(() => void this.replace()),
+    ];
 
-    closed(uri: vscode.Uri): void {
-        this.closedAt.set(uri.toString(), Date.now());
+    dispose(): void {
+        this.subscriptions.forEach(subscription => subscription.dispose());
+    }
+
+    /** A designer is gone, and the user was there in it. */
+    left(uri: vscode.Uri, place: Place): void {
+        if (place !== undefined) {
+            this.places.set(uri.toString(), place);
+        }
+    }
+
+    /** Where the user was in the designer that a new one on a document takes the place of. */
+    placeIn(uri: vscode.Uri): Place {
+        const place = this.places.get(uri.toString());
+        this.places.delete(uri.toString());
+        return place;
     }
 
     async reopen(files: readonly { readonly oldUri: vscode.Uri; readonly newUri: vscode.Uri }[]): Promise<void> {
         const now = Date.now();
-        const recent = [...this.closedAt].filter(([, at]) => now - at < ClosedByRename).map(([uri]) => uri);
-        this.closedAt.clear();
-        for (const uri of recent) {
+        const recent = this.closed.filter(({ at }) => now - at < ClosedByRename);
+        this.closed = [];
+        const places = new Map(this.places);
+        this.places.clear();
+        for (const { uri, column } of recent) {
             const file = files.find(({ oldUri }) => uri === oldUri.toString() || uri.startsWith(`${oldUri.toString()}/`));
             if (!file) {
                 continue;
             }
             const newUri = file.newUri.toString() + uri.slice(file.oldUri.toString().length);
-            const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-            if (active instanceof vscode.TabInputText && active.uri.toString() === newUri) {
+            this.waiting.push({ uri: newUri, column });
+            if (places.has(uri)) {
+                this.places.set(newUri, places.get(uri));
+            }
+        }
+        await this.replace();
+    }
+
+    private async replace(): Promise<void> {
+        const { waiting } = this;
+        this.waiting = [];
+        for (const form of waiting) {
+            const group = vscode.window.tabGroups.all.find(({ viewColumn }) => viewColumn === form.column);
+            const tab = group?.tabs.find(({ input }) => input instanceof vscode.TabInputText && input.uri.toString() === form.uri);
+            if (!group || !tab) {
+                continue;
+            }
+            if (tab.isActive && group.isActive) {
                 await vscode.commands.executeCommand("reopenActiveEditorWith", ViewType);
+            } else if (tab.isActive && !tab.isDirty) {
+                const { uri } = tab.input as vscode.TabInputText;
+                await vscode.commands.executeCommand("vscode.openWith", uri, ViewType, { viewColumn: form.column, preserveFocus: true });
+            } else {
+                this.waiting.push(form);
             }
         }
     }
@@ -316,6 +377,8 @@ class Designer {
     private scale = 1;
     private ready = false;
     private disposed = false;
+    /** Where the user is, while the form is renamed from this designer. */
+    place: Place;
     // what the user does is done in its order: each action is asked against the text the one before it left.
     private acting: Promise<void> = Promise.resolve();
     private readonly showing = new Latest(() => inTurn(this.document.uri.toString(), () => this.show()), error => this.failed(error));
@@ -328,6 +391,7 @@ class Designer {
         private document: vscode.TextDocument,
         private readonly panel: vscode.WebviewPanel,
         private readonly platform: DesignerPlatform,
+        private resumeAt: Place,
     ) {
         const { webview } = panel;
         this.names = namesOf.get(document) ?? new Names();
@@ -370,6 +434,10 @@ class Designer {
         return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
     }
 
+    get uri(): vscode.Uri {
+        return this.document.uri;
+    }
+
     get active(): boolean {
         return this.panel.active;
     }
@@ -391,6 +459,10 @@ class Designer {
                 this.scale = message.scale;
                 this.announce();
                 this.refresh();
+                if (this.resumeAt !== undefined) {
+                    this.post({ type: "resume", property: this.resumeAt });
+                    this.resumeAt = undefined;
+                }
                 break;
             case "scale":
                 this.scale = message.scale;
@@ -416,6 +488,12 @@ class Designer {
                 break;
             case "fold":
                 await this.state.update(FoldedKey, withFold(this.folded, message.group, message.folded));
+                break;
+            case "panels":
+                await this.state.update(PanelsKey, { ...this.panels, ...message.panels });
+                break;
+            case "place":
+                this.place = message.property;
                 break;
             case "askName":
                 await this.renameInBox(message.control);
@@ -465,6 +543,10 @@ class Designer {
 
     private get folded(): readonly string[] {
         return this.state.get<string[]>(FoldedKey, []);
+    }
+
+    private get panels(): Panels {
+        return { ...DefaultPanels, ...this.state.get<Partial<Panels>>(PanelsKey, {}) };
     }
 
     private get version(): number {
@@ -530,6 +612,7 @@ class Designer {
             return;
         }
 
+        this.post({ type: "panels", panels: this.panels });
         this.post({ type: "platform", canEdit, canCode });
         this.post({ type: "folded", groups: this.folded });
         if (canEdit) {
@@ -581,6 +664,7 @@ class Designer {
     private async renameInList(id: number, control: ControlId | null, newName: string): Promise<void> {
         const before = this.version;
         const problem = await this.rename(control, newName);
+        this.place = undefined;
         this.post({ type: "edited", id, version: this.version, select: [], problem });
         // the line goes back to the name there is, also when the user gave the rename up at a question of the platform's.
         if (problem || this.version === before) {
@@ -597,7 +681,12 @@ class Designer {
         }
 
         const prompt = name ? vscode.l10n.t("New name of {0}", name) : vscode.l10n.t("New name");
-        await askName(vscode.l10n.t("Rename"), prompt, name, newName => this.inTurnOfActions(() => this.rename(control, newName)));
+        await askName(vscode.l10n.t("Rename"), prompt, name, newName => this.inTurnOfActions(async () => {
+            this.place = control === null ? null : undefined;
+            const problem = await this.rename(control, newName);
+            this.place = undefined;
+            return problem;
+        }));
     }
 
     // the name in the text as it is; the form's is among its properties.
@@ -810,16 +899,23 @@ function pageStrings(): PageStrings {
         errors: vscode.l10n.t("Errors in the document"),
         designer: vscode.l10n.t("Form designer"),
         toolbox: vscode.l10n.t("Toolbox"),
-        toolHint: vscode.l10n.t("{0}: drag it onto the form, or choose it and draw it there. Double-click, or press Enter, to add it at once."),
+        toolHint: vscode.l10n.t("Drag it onto the form, or choose it and draw it there. Double-click, or press Enter, to add it at once."),
         snap: vscode.l10n.t("Snap to grid"),
         delete: vscode.l10n.t("Delete"),
         reset: vscode.l10n.t("Reset {0} to its default"),
         keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),
         codeKeys: vscode.l10n.t("Enter or a double-click goes to the control's code, and F2 renames it."),
-        event: vscode.l10n.t("Event"),
-        chooseEvent: vscode.l10n.t("Go to an event…"),
+        toolboxWidth: vscode.l10n.t("Width of the toolbox"),
+        propertiesWidth: vscode.l10n.t("Width of the properties"),
+        byCategory: vscode.l10n.t("By category"),
+        byName: vscode.l10n.t("A to Z"),
+        events: vscode.l10n.t("Events"),
+        oneControl: vscode.l10n.t("Several controls are selected. Select one to see its events."),
+        goToHandler: vscode.l10n.t("Go to the procedure of {0}"),
+        writeHandler: vscode.l10n.t("Write a procedure for {0}"),
         defaultEvent: vscode.l10n.t("(default)"),
-        handled: vscode.l10n.t("has code"),
+        defaultSpoken: vscode.l10n.t("default event"),
+        handled: vscode.l10n.t("has a procedure"),
         fontOf: vscode.l10n.t("{0}: choose a font"),
         changeFont: vscode.l10n.t("Choose {0}…"),
         fontName: vscode.l10n.t("Name"),
@@ -833,5 +929,6 @@ function pageStrings(): PageStrings {
         cancel: vscode.l10n.t("Cancel"),
         tabOrder: vscode.l10n.t("Tab order"),
         tabStop: vscode.l10n.t("tab order {0}"),
+        renamingForm: vscode.l10n.t("Renaming the form…"),
     };
 }

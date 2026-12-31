@@ -126,7 +126,9 @@ RDCore v0.8.0-alpha ou une version ultérieure ajoute ce que décrit [le code d'
 
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
-- **Groupes :** les groupes de la boîte à outils et des propriétés se replient, et restent comme vous les avez laissés.
+- **Panneaux :** glissez la bordure de la boîte à outils ou des propriétés pour changer sa largeur, ou déplacez-la avec les flèches, Début et Fin. Une boîte à outils étroite n'affiche que ses icônes. Dans un éditeur étroit, les panneaux rétrécissent avant le dessin.
+- **Propriétés :** l'onglet **Par catégorie** les affiche en groupes, et l'onglet **De A à Z** en une seule liste.
+- **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
 
@@ -146,7 +148,7 @@ Décochez **Aligner sur la grille** pour désactiver la grille. Avec une platefo
 ### Le code d'un formulaire
 
 - **Procédures d'événement :** double-cliquez sur un contrôle ou sur le formulaire, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
-- **Événements :** la liste au-dessus du formulaire contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. En choisir un mène à sa procédure, comme un double-clic.
+- **Événements :** l'onglet **Événements** contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. Le bouton **…** d'un événement, un double-clic dessus ou Entrée mène à sa procédure, que la plateforme écrit quand le module n'en a pas.
 - **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations. Le formulaire se renomme de la même façon, et ses deux fichiers avec lui.
 - **Police :** le bouton à côté d'une police ouvre une boîte de dialogue avec son nom, sa taille et ses styles.
 - **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche, à côté de chaque contrôle où la touche Tab s'arrête, son rang.

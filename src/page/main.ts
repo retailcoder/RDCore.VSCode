@@ -1,12 +1,15 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type PropertiesResult, type ShowResult, type ToPage, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
+import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
+import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
 import { Folds } from "./folds";
 import { EventList } from "./events";
 import { ancestorsOf, byKey, withMoves } from "./layout";
+import { NamesFrom, PropertiesLimits, ToolboxLimits, fit } from "./panels";
 import { PropertyList } from "./properties";
+import { Tabs } from "./tabs";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void; getState(): unknown; setState(state: unknown): void };
 
@@ -24,6 +27,14 @@ export class Page {
     readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
     readonly properties = new PropertyList(strings, (controls, property, value, font) => this.edit({ kind: "set", controls, property, value, font }),
         (control, newName) => this.rename(control, newName), this.folds);
+    readonly toolboxBorder = new Border(strings.toolboxWidth, "toolbox", ToolboxLimits, 1, width => this.widen("toolbox", width), () => this.keepWidth("toolbox"));
+    private readonly sideBorder = new Border(strings.propertiesWidth, "side", PropertiesLimits, -1, width => this.widen("properties", width), () => this.keepWidth("properties"));
+    private readonly tabs = new Tabs<PanelTab>(strings.properties, { category: strings.byCategory, name: strings.byName, events: strings.events }, tab => {
+        this.showTab(tab);
+        this.post({ type: "panels", panels: { tab } });
+    });
+    private readonly side = el("aside", { class: "side", id: "side", "aria-label": strings.properties });
+    private panels: Panels = DefaultPanels;
     /** The controls on the form, back to front, and the form itself. */
     controls: readonly FormControl[] = [];
     form: FormItself | undefined;
@@ -58,7 +69,13 @@ export class Page {
     private readonly boxes = new Map<string, HTMLElement>();
     private readonly problem = el("div", { class: "problem", role: "status" }, strings.drawing);
     private readonly errors = el("ul", { class: "errors", "aria-label": strings.errors });
+    // the form's rename on its way, whose page takes no typing, and where a page opened by one goes on: on a property, or null for the drawing.
+    private formRename: number | undefined;
+    private resumeAt: string | null | undefined;
+
     private readonly controlList = el("select", { id: "control-list" });
+    // what the list of controls says when several are selected.
+    private readonly several = new Option("");
     private readonly pageList = el("select", { id: "page-list" });
     private readonly pageRow = el("div", { class: "field" }, el("label", { for: "page-list" }, strings.page), this.pageList);
 
@@ -66,13 +83,14 @@ export class Page {
         this.pageRow.hidden = true;
         this.errors.hidden = true;
         this.surface.hidden = true;
-        const lists = el("div", { class: "lists" },
+        this.several.hidden = true;
+        this.side.append(
             el("div", { class: "field" }, el("label", { for: "control-list" }, strings.control), this.controlList),
-            this.events.element);
-        this.body.append(el("aside", { class: "side", "aria-label": strings.properties },
             this.pageRow,
-            this.properties.element));
-        document.body.append(this.problem, this.errors, lists, this.body);
+            this.tabs.element,
+            this.tabs.panel);
+        this.body.append(this.sideBorder.element, this.side);
+        document.body.append(this.problem, this.errors, this.body);
 
         this.controlList.addEventListener("change", () => this.choose(this.controlList.value ? [this.controlList.value] : []));
         this.controlList.addEventListener("keydown", event => {
@@ -92,6 +110,78 @@ export class Page {
         this.selection = state?.selection ?? [];
         this.tabOrder = state?.tabOrder ?? false;
         this.editing = new Editing(this);
+        this.showPanels(DefaultPanels);
+        this.properties.element.addEventListener("focusin", event => {
+            const property = this.properties.nameAt(event.target);
+            if (this.formRename !== undefined && property !== undefined) {
+                this.post({ type: "place", property });
+            }
+        });
+    }
+
+    /** Shows the panels as the editor has kept them. */
+    showPanels(panels: Panels): void {
+        this.panels = panels;
+        this.showTab(panels.tab);
+        this.layOut();
+    }
+
+    private showTab(tab: PanelTab): void {
+        this.panels = { ...this.panels, tab };
+        // a platform that has no events keeps the tab the user had for one that does.
+        const shown = tab === "events" && !this.canCode ? "category" : tab;
+        this.tabs.offer("events", this.canCode);
+        this.tabs.select(shown);
+        if (shown !== "events") {
+            this.properties.group(shown === "category");
+        }
+        const { element } = shown === "events" ? this.events : this.properties;
+        if (!this.tabs.panel.contains(element)) {
+            this.tabs.panel.replaceChildren(element);
+        }
+    }
+
+    /** Gives the panels their widths, as far as the drawing leaves them the room. */
+    layOut(): void {
+        const { toolbox, properties } = fit(window.innerWidth, this.panels, this.editing.enabled);
+        this.editing.toolbox.style.width = `${toolbox}px`;
+        this.editing.toolbox.classList.toggle("icons", toolbox < NamesFrom);
+        this.toolboxBorder.show(toolbox);
+        this.side.style.width = `${properties}px`;
+        this.sideBorder.show(properties);
+    }
+
+    private widen(panel: "toolbox" | "properties", width: number): void {
+        // a width the drawing has no room for isn't kept.
+        const fitted = fit(window.innerWidth, { ...this.panels, [panel]: width }, this.editing.enabled);
+        this.panels = { ...this.panels, [panel]: fitted[panel] };
+        this.layOut();
+    }
+
+    private keepWidth(panel: "toolbox" | "properties"): void {
+        this.post({ type: "panels", panels: { [panel]: this.panels[panel] } });
+    }
+
+    /** Goes on from where the user was in the page before this one. */
+    resume(property: string | null): void {
+        this.resumeAt = property;
+        this.takeUp();
+    }
+
+    private takeUp(): void {
+        const { resumeAt } = this;
+        if (resumeAt === undefined || this.surface.hidden) {
+            return;
+        }
+        // the user has gone somewhere since.
+        if (document.activeElement !== document.body) {
+            this.resumeAt = undefined;
+        } else if (resumeAt === null) {
+            this.resumeAt = undefined;
+            this.surface.focus({ preventScroll: true });
+        } else if (this.properties.goTo(resumeAt)) {
+            this.resumeAt = undefined;
+        }
     }
 
     // what VS Code gives the page back when it makes it again.
@@ -203,6 +293,13 @@ export class Page {
         this.toSelect = undefined;
         this.asked.set(++this.lastEdit, this.choices);
         this.post({ type: "rename", id: this.lastEdit, control, newName });
+        // VS Code opens another page for a form under its new name: what is typed here until then would be lost.
+        if (control === null) {
+            this.formRename = this.lastEdit;
+            this.properties.hold(true);
+            this.say(strings.renamingForm);
+            this.post({ type: "place", property: NameProperty });
+        }
     }
 
     /** Asks the editor's box for the new name of the selected control, or of the form. */
@@ -215,6 +312,7 @@ export class Page {
     /** Renaming by the context menu and F2, on a platform that renames. */
     enableCode(canCode: boolean): void {
         this.canCode = canCode;
+        this.showTab(this.panels.tab);
         this.drawBoxes();
         this.drawSelection();
     }
@@ -233,6 +331,10 @@ export class Page {
             return;
         }
 
+        if (id === this.formRename) {
+            this.formRename = undefined;
+            this.properties.hold(false);
+        }
         this.newest = Math.max(this.newest, version);
         if (problem) {
             this.controls = this.drawn;
@@ -315,7 +417,7 @@ export class Page {
         this.toSelect = undefined;
         const isOther = toSelect !== undefined && (toSelect.length !== this.selection.length || toSelect.some(key => !this.selection.includes(key)));
         if (toSelect?.length && isOther && !this.properties.isTyping && toSelect.every(key => this.all.has(key))) {
-            this.choose(toSelect, { focus: !this.properties.hasFocus });
+            this.choose(toSelect, { focus: !this.side.contains(document.activeElement) });
         } else if (kept.length !== this.selection.length || (first && kept.length > 0)) {
             // a selection kept from before the page was made again is asked about, as one just chosen.
             this.choose(kept, { reveal: false });
@@ -323,6 +425,7 @@ export class Page {
             this.keep();
             this.drawSelection();
         }
+        this.takeUp();
     }
 
     say(problem: string | null): void {
@@ -336,6 +439,7 @@ export class Page {
             return;
         }
         this.properties.show(controls, result);
+        this.takeUp();
     }
 
     private nameOf(control: FormControl): string {
@@ -400,9 +504,13 @@ export class Page {
         // one stop of the Tab key on the form: the last chosen control, or the form when that control isn't there.
         this.surface.tabIndex = last !== undefined && this.boxes.has(last) ? -1 : 0;
         this.surface.classList.toggle("selected", this.selection.length === 0);
-        this.controlList.value = this.selection.length > 1 ? "" : (last ?? "");
+        this.several.remove();
         if (this.selection.length > 1) {
-            this.controlList.selectedIndex = -1;
+            this.several.textContent = format(strings.severalControls, this.selection.length);
+            this.controlList.append(this.several);
+            this.controlList.selectedIndex = this.controlList.options.length - 1;
+        } else {
+            this.controlList.value = last ?? "";
         }
 
         this.editing.drawHandles();
@@ -478,9 +586,9 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
         case "platform":
             page.editing.enable(data.canEdit, data.canCode);
-            page.events.enable(data.canCode);
             page.properties.enable(data.canEdit, data.canCode);
             page.enableCode(data.canCode);
+            page.layOut();
             break;
         case "toolbox":
             page.editing.showToolbox(data.classes);
@@ -500,6 +608,12 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
         case "folded":
             page.folds.set(data.groups);
             break;
+        case "panels":
+            page.showPanels(data.panels);
+            break;
+        case "resume":
+            page.resume(data.property);
+            break;
         case "askRename":
             page.askName();
             break;
@@ -518,6 +632,7 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
 // a picture is drawn for the screen it is on: another scale, by a zoom or another screen, has it drawn again.
 let scale = window.devicePixelRatio;
 window.addEventListener("resize", () => {
+    page.layOut();
     if (window.devicePixelRatio !== scale) {
         scale = window.devicePixelRatio;
         page.post({ type: "scale", scale });

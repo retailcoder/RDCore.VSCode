@@ -17,7 +17,7 @@ export class Folds {
     /** A group of the toolbox or of the properties (its area), under its name, which folds it. */
     group(area: "toolbox" | "properties", name: string, content: readonly HTMLElement[]): HTMLElement {
         const body = el("div", { class: "content" }, ...content);
-        const button = el("button", { type: "button", class: "category fold" }, name);
+        const button = el("button", { type: "button", class: "category fold", title: name, "aria-label": name }, el("span", {}, name));
         const group = el("div", { role: "group", "aria-label": name }, button, body);
         group.dataset.fold = `${area}/${name}`;
         button.addEventListener("click", () => {

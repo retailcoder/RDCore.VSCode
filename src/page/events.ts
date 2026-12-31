@@ -1,47 +1,42 @@
-// The list of the events of the selected control, over the form: a list that shows the handled ones in bold, which a native select can't. It follows the
-// ARIA "select-only combobox": the focus stays on the field, and the option the keys are on is its active descendant.
+// The events of the selected control, or of the form: the handled ones are bold, and each row goes to its handler, which the platform writes when there is
+// none. The rows are an ARIA grid: the arrow keys go from row to row, and the Tab key to the row's button.
 import { type ControlId, type EventsResult, type FormEvent, type PageStrings, keyOf } from "../designer";
-import { el, setAttributes } from "./dom";
+import { byName, el, format } from "./dom";
 import { moveIn, typedIn } from "./listbox";
 
 // letters typed one soon after another make one word.
 const TypingPause = 700;
 
 export class EventList {
-    private readonly label = el("label", { id: "event-label" });
-    private readonly field = el("div", {
-        class: "combo", role: "combobox", tabindex: 0, "aria-labelledby": "event-label", "aria-controls": "event-options", "aria-expanded": "false", "aria-haspopup": "listbox",
-    });
-    private readonly options = el("ul", { id: "event-options", role: "listbox", "aria-labelledby": "event-label" });
-    private readonly detail = el("div", { class: "detail", id: "event-detail" });
-    private readonly popup = el("div", { class: "popup" }, this.options, this.detail);
-    readonly element = el("div", { class: "field events" }, this.label, el("div", { class: "picker" }, this.field, this.popup));
+    private readonly rows = el("div", { class: "rows", role: "grid" });
+    private readonly note = el("p", { role: "status" });
+    private readonly description = el("div", { class: "description", id: "event-description" });
+    readonly element = el("section", { class: "events" }, this.note, this.rows, this.description);
 
     // the control whose events are shown, and nothing when several controls are selected.
     private control: ControlId | null | undefined = null;
-    private result: EventsResult | undefined;
-    private active = 0;
+    private events: readonly FormEvent[] = [];
+    // the event whose row the Tab key stops on.
+    private active: string | undefined;
     private typed = "";
     private typedAt = 0;
 
     constructor(private readonly strings: PageStrings, private readonly choose: (control: ControlId | null, event: string) => void) {
-        this.label.textContent = strings.event;
-        this.field.textContent = strings.chooseEvent;
-        this.field.setAttribute("aria-describedby", "event-detail");
-        this.popup.hidden = true;
-        this.element.hidden = true;
-        this.field.addEventListener("click", () => (this.popup.hidden ? this.open() : this.close()));
-        this.field.addEventListener("keydown", event => this.key(event));
-        this.field.addEventListener("blur", () => this.close());
-        // a press on the list leaves the focus on the field.
-        this.popup.addEventListener("pointerdown", event => event.preventDefault());
-        this.options.addEventListener("click", event => this.take(this.indexOf(event.target)));
-        this.options.addEventListener("pointermove", event => this.move(this.indexOf(event.target)));
-    }
-
-    enable(shown: boolean): void {
-        this.element.hidden = !shown;
-        this.close();
+        this.rows.setAttribute("aria-label", strings.events);
+        this.say(null);
+        this.rows.addEventListener("focusin", event => this.activate(this.rowOf(event.target)));
+        this.rows.addEventListener("keydown", event => this.key(event));
+        this.rows.addEventListener("dblclick", event => {
+            if (!this.isButton(event.target)) {
+                this.take(this.rowOf(event.target));
+            }
+        });
+        // the second click of a double-click on the button asks for nothing more.
+        this.rows.addEventListener("click", event => {
+            if (this.isButton(event.target) && event.detail < 2) {
+                this.take(this.rowOf(event.target));
+            }
+        });
     }
 
     /** The control the events are to be of: what was shown of another goes. */
@@ -49,10 +44,11 @@ export class EventList {
         const same = this.control === control || (this.control !== undefined && control !== undefined && keyOf(this.control) === keyOf(control));
         this.control = control;
         if (!same) {
-            this.result = undefined;
-            this.close();
+            this.events = [];
+            this.active = undefined;
+            this.draw();
+            this.say(control === undefined ? this.strings.oneControl : null);
         }
-        setAttributes(this.field, { "aria-disabled": control === undefined ? "true" : undefined });
     }
 
     show(control: ControlId | null, result: EventsResult): void {
@@ -61,116 +57,91 @@ export class EventList {
             return;
         }
 
-        const on = this.events[this.active]?.name;
-        this.result = result;
-        this.active = Math.max(0, this.events.findIndex(event => event.name === on));
-        if (!this.popup.hidden) {
-            this.draw();
-        }
-    }
-
-    private get events(): readonly FormEvent[] {
-        return this.result?.events ?? [];
-    }
-
-    private open(): void {
-        if (this.control === undefined || !this.result) {
-            return;
-        }
-
-        this.active = Math.max(0, this.events.findIndex(event => event.isDefault));
-        this.popup.hidden = false;
-        this.field.setAttribute("aria-expanded", "true");
+        this.events = [...result.events].sort(byName);
         this.draw();
+        this.say(result.problem);
     }
 
-    private close(): void {
-        this.popup.hidden = true;
-        this.field.setAttribute("aria-expanded", "false");
-        this.field.removeAttribute("aria-activedescendant");
+    private say(note: string | null): void {
+        this.note.textContent = note ?? "";
+        this.note.hidden = !note;
     }
 
     private draw(): void {
-        const problem = this.result?.problem;
-        this.options.replaceChildren(...this.events.map((event, index) => {
-            const option = el("li", { role: "option", id: `event-${index}`, title: event.description }, el("span", { class: "name" }, event.name));
-            option.classList.toggle("handled", event.isHandled);
-            if (event.isDefault) {
-                option.append(" ", el("span", { class: "mark" }, this.strings.defaultEvent));
-            }
-            if (event.isHandled) {
-                option.append(el("span", { class: "spoken" }, `, ${this.strings.handled}`));
-            }
-            return option;
-        }));
-        if (problem) {
-            this.options.prepend(el("li", { role: "option", "aria-disabled": "true" }, problem));
+        // the focus stays on the event it is on, once a handler is written or the module changes.
+        const focused = this.rows.contains(document.activeElement) ? document.activeElement : null;
+        const onButton = this.isButton(focused);
+        const { scrollTop } = this.rows;
+        this.rows.replaceChildren(...this.events.map(event => this.row(event)));
+        this.rows.scrollTop = scrollTop;
+        const row = this.all.find(row => row.dataset.name === this.active) ?? this.all.find((_, index) => this.events[index].isDefault) ?? this.all[0];
+        this.activate(row);
+        if (focused) {
+            (onButton ? row?.querySelector<HTMLElement>(".more") : row)?.focus();
         }
-        this.move(this.active);
     }
 
-    private indexOf(target: EventTarget | null): number {
-        const id = (target as HTMLElement | null)?.closest<HTMLElement>("li[id]")?.id;
-        return id ? Number(id.slice("event-".length)) : -1;
+    private row({ name, isDefault, isHandled }: FormEvent): HTMLElement {
+        const { strings } = this;
+        const label = format(isHandled ? strings.goToHandler : strings.writeHandler, name);
+        const marks = [...(isDefault ? [strings.defaultSpoken] : []), ...(isHandled ? [strings.handled] : [])];
+        const row = el("div", { class: "event", role: "row", "aria-label": [name, ...marks].join(", "), "aria-describedby": "event-description" },
+            el("span", { class: "name", role: "gridcell", title: name }, name, ...(isDefault ? [" ", el("span", { class: "mark" }, strings.defaultEvent)] : [])),
+            el("span", { role: "gridcell" }, el("button", { type: "button", class: "more", "aria-label": label, title: label }, "…")));
+        row.dataset.name = name;
+        row.classList.toggle("handled", isHandled);
+        return row;
     }
 
-    private move(index: number): void {
-        const event = this.events[index];
-        if (!event) {
-            return;
-        }
-
-        this.active = index;
-        for (const option of this.options.querySelectorAll<HTMLElement>("li[id]")) {
-            const active = option.id === `event-${index}`;
-            option.setAttribute("aria-selected", String(active));
-            option.classList.toggle("active", active);
-            if (active) {
-                option.scrollIntoView({ block: "nearest" });
-            }
-        }
-        this.field.setAttribute("aria-activedescendant", `event-${index}`);
-        this.detail.textContent = event.description;
+    private get all(): HTMLElement[] {
+        return [...this.rows.querySelectorAll<HTMLElement>(".event")];
     }
 
-    private take(index: number): void {
-        const event = this.events[index];
-        if (event && this.control !== undefined) {
-            this.close();
-            this.choose(this.control, event.name);
+    private rowOf(target: EventTarget | null): HTMLElement | undefined {
+        return (target as HTMLElement | null)?.closest<HTMLElement>(".event") ?? undefined;
+    }
+
+    private isButton(target: EventTarget | null): boolean {
+        return !!(target as HTMLElement | null)?.closest(".more");
+    }
+
+    private activate(row: HTMLElement | undefined): void {
+        this.active = row?.dataset.name ?? this.active;
+        for (const other of this.all) {
+            other.tabIndex = other.querySelector<HTMLElement>(".more")!.tabIndex = other === row ? 0 : -1;
+        }
+        this.description.textContent = this.events.find(({ name }) => name === row?.dataset.name)?.description ?? "";
+    }
+
+    private take(row: HTMLElement | undefined): void {
+        if (row && this.control !== undefined) {
+            this.choose(this.control, row.dataset.name!);
         }
     }
 
     private key(event: KeyboardEvent): void {
-        if (event.ctrlKey || event.metaKey) {
+        if (event.ctrlKey || event.altKey || event.metaKey) {
             return;
         }
 
         const { key } = event;
-        if (this.popup.hidden) {
-            if (key === "Enter" || key === " " || key === "ArrowDown" || key === "ArrowUp") {
-                event.preventDefault();
-                this.open();
-            }
-            return;
-        }
-
-        const to = moveIn(key, this.active, this.events.length);
+        const rows = this.all;
+        const at = rows.indexOf(this.rowOf(event.target)!);
+        const to = moveIn(key, at, rows.length);
         if (to !== undefined) {
-            this.move(to);
-        } else if (key === "Enter" || key === " ") {
-            this.take(this.active);
-        } else if (key === "Escape") {
-            this.close();
-        } else if (key.length === 1) {
+            rows[to].focus();
+        } else if (this.isButton(event.target)) {
+            // Enter and the space bar press the button by themselves.
+            return;
+        } else if (key === "Enter") {
+            this.take(rows[at]);
+        } else if (key.length === 1 && key !== " ") {
             this.typed = event.timeStamp - this.typedAt > TypingPause ? key : this.typed + key;
             this.typedAt = event.timeStamp;
-            this.move(typedIn(this.events.map(({ name }) => name), this.active, this.typed));
+            rows[typedIn(this.events.map(({ name }) => name), at, this.typed)].focus();
         } else {
-            // Tab leaves the list as it goes.
             return;
         }
         event.preventDefault();
-        event.stopPropagation();
     }
 }

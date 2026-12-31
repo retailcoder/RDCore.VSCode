@@ -244,6 +244,9 @@ class Input extends Element {
     }
     /** What the user types goes where the selection is. */
     insert(text) {
+        if (this.readOnly) {
+            return;
+        }
         this.current = this.current.slice(0, this.selectionStart) + text + this.current.slice(this.selectionEnd);
         this.selectionStart = this.selectionEnd = this.selectionStart + text.length;
         this.dirty = true;
@@ -281,15 +284,15 @@ class Select extends Element {
     }
 }
 
-/** A page, as VS Code loads it, with the state it kept when there is one; `onPost` hears what it asks of the editor. */
-export function loadPage({ state, onPost } = {}) {
+/** A page, as VS Code loads it, with the state it kept when there is one, in an editor of a width; `onPost` hears what it asks of the editor. */
+export function loadPage({ state, onPost, width = 1200 } = {}) {
     const document = {
         createElement: tag => new (tag === "input" ? Input : tag === "select" ? Select : Element)(document, tag),
         createElementNS: (namespace, tag) => Object.assign(new Element(document, tag), { namespaceURI: namespace }),
         getElementById: id => document.body.querySelector(`#${id}`),
         querySelectorAll: selector => document.body.querySelectorAll(selector),
     };
-    const window = Object.assign(new Target(), { devicePixelRatio: 1 });
+    const window = Object.assign(new Target(), { devicePixelRatio: 1, innerWidth: width });
     document.body = document.createElement("body");
     document.body.parent = window;
     document.activeElement = document.body;
@@ -298,8 +301,8 @@ export function loadPage({ state, onPost } = {}) {
     const strings = document.createElement("script");
     strings.setAttribute("id", "strings");
     strings.textContent = JSON.stringify(Object.fromEntries(["form", "controls", "control", "page", "properties", "severalControls", "severalValues", "notShown", "drawing",
-        "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "delete", "reset", "keys", "codeKeys", "event", "chooseEvent", "defaultEvent", "handled",
-        "fontOf", "changeFont", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop"].map(key => [key, key])));
+        "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "delete", "reset", "keys", "codeKeys", "toolboxWidth", "propertiesWidth", "byCategory", "byName", "events", "oneControl", "goToHandler", "writeHandler", "defaultEvent", "defaultSpoken", "handled",
+        "fontOf", "changeFont", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop", "renamingForm"].map(key => [key, key])));
     document.body.append(strings);
 
     const posted = [];
@@ -351,6 +354,11 @@ export function loadPage({ state, onPost } = {}) {
         moveTo(x, y) {
             at = { clientX: x, clientY: y };
             pressed.fire("pointermove", at);
+        },
+        /** The editor gets another width. */
+        resize(width) {
+            window.innerWidth = width;
+            window.fire("resize");
         },
         /** The editor tells the page something. */
         send: data => window.fire("message", { data }),

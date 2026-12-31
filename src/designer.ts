@@ -285,9 +285,16 @@ export type PageStrings = Readonly<Record<
     | "reset"
     | "keys"
     | "codeKeys"
-    | "event"
-    | "chooseEvent"
+    | "toolboxWidth"
+    | "propertiesWidth"
+    | "byCategory"
+    | "byName"
+    | "events"
+    | "oneControl"
+    | "goToHandler"
+    | "writeHandler"
     | "defaultEvent"
+    | "defaultSpoken"
     | "handled"
     | "fontOf"
     | "changeFont"
@@ -301,7 +308,21 @@ export type PageStrings = Readonly<Record<
     | "ok"
     | "cancel"
     | "tabOrder"
-    | "tabStop", string>>;
+    | "tabStop"
+    | "renamingForm", string>>;
+
+/** The tabs of the side panel: the properties by category, the properties by name, and the events. */
+export type PanelTab = "category" | "name" | "events";
+
+/** What the user made of the panels beside the drawing, kept from one form and one session to the next. */
+export interface Panels {
+    /** The widths, in pixels. */
+    readonly toolbox: number;
+    readonly properties: number;
+    readonly tab: PanelTab;
+}
+
+export const DefaultPanels: Panels = { toolbox: 140, properties: 260, tab: "category" };
 
 /** What the page asks of the editor. In both directions a control is the page's key for it, which a rename doesn't change (designerNames.ts). */
 export type FromPage =
@@ -314,6 +335,9 @@ export type FromPage =
     | { readonly type: "rename"; readonly id: number; readonly control: ControlId | null; readonly newName: string }
     | { readonly type: "askName"; readonly control: ControlId | null }
     | { readonly type: "fold"; readonly group: string; readonly folded: boolean }
+    | { readonly type: "panels"; readonly panels: Partial<Panels> }
+    // the property the user is on while the form is renamed: VS Code opens another page for it, which goes on from there.
+    | { readonly type: "place"; readonly property: string }
     | { readonly type: "openText"; readonly at: TextPosition | null };
 
 /** What the editor tells the page. A picture carries the version of the text it shows, and an answered edit the version it left the text at. */
@@ -327,6 +351,9 @@ export type ToPage =
     | { readonly type: "edited"; readonly id: number; readonly version: number; readonly select: readonly ControlId[]; readonly problem: string | null }
     | { readonly type: "select"; readonly control: ControlId }
     | { readonly type: "folded"; readonly groups: readonly string[] }
+    | { readonly type: "panels"; readonly panels: Panels }
+    // where the user was when the form was renamed: on a property, or on the drawing.
+    | { readonly type: "resume"; readonly property: string | null }
     // what came of going to a handler: the platform's refusal, or nothing when it worked.
     | { readonly type: "handled"; readonly problem: string | null }
     // the editor's context menu asks to rename what is selected.

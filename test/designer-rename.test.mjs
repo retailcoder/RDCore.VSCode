@@ -6,7 +6,10 @@ import { button, openDesigner } from "./support/designer.mjs";
 
 const last = (page, type) => page.posted.filter(message => message.type === type).at(-1);
 const selected = page => page.all(".box").filter(box => box.classList.contains("selected")).map(box => box.getAttribute("title").split(",")[0]);
-const listed = page => page.one(".properties").querySelector("h2").textContent;
+const listed = page => {
+    const list = page.one("#control-list");
+    return list.options[list.selectedIndex].textContent.replace(/ \(.*\)$/, "").trim();
+};
 const problem = page => (page.one(".problem").hidden ? null : page.one(".problem").textContent);
 const box = (page, title) => page.all(".box").find(one => one.getAttribute("title").startsWith(`${title},`));
 const edits = designer => designer.asked.filter(({ method }) => method === "edit").map(({ action }) => action);
@@ -276,7 +279,7 @@ test("a container is renamed while its child is dragged, and then the container 
     sameEverywhere(designer, "fraShip");
 });
 
-test("the form renamed, and the caption typed before its files have their new name", async () => {
+test("while the form is renamed the properties take no typing, and they do again under its new name", async () => {
     const designer = await open(null);
     const { page } = designer;
     page.click(page.one(".surface"));
@@ -284,8 +287,12 @@ test("the form renamed, and the caption typed before its files have their new na
     designer.hold("rename", "save");
     page.fill("Name", "Rental");
     page.fill("Caption", "Boats");
-    page.key("Enter");
+    assert.deepEqual([page.field("Caption").value, problem(page)], ["Main", "renamingForm"]);
     await designer.release("rename", "save");
+    assert.equal(page.document.activeElement, page.field("Caption"));
+    page.fill("Caption", "Boats");
+    page.key("Enter");
+    await designer.settle();
 
     assert.deepEqual([designer.form().name, designer.form().caption], ["Rental", "Boats"]);
     assert.equal(designer.asked.filter(({ method }) => method === "edit").at(-1).uri, "file:///lab/Rental.xaml");
@@ -300,17 +307,99 @@ test("the form renamed, and the caption typed before its files have their new na
     assert.equal(page.field("Caption").value, "Go");
 });
 
-test("the designer comes back in place of the text VS Code shows of a renamed form, or of one in a renamed folder", async () => {
-    for (const [shown, from, to] of [["/lab/Order.xaml", "/lab/Main.xaml", "/lab/Order.xaml"], ["/shop/Main.xaml", "/lab", "/shop"]]) {
+test("a form that is not renamed after all takes typing again", async () => {
+    for (const outcome of ["given up", "refused"]) {
         const designer = await open(null);
-        assert.deepEqual(await designer.closeAndRename(shown, ["/lab/Other.bas", "/lab/More.bas"], [from, to]), [["reopenActiveEditorWith", "rdcore.formDesigner"]]);
+        const { page } = designer;
+        if (outcome === "given up") {
+            designer.giveUpRenames();
+        }
+        page.fill("Name", outcome === "refused" ? "cmdOK" : "Rental");
+        page.field("Caption").focus();
+        await designer.settle();
+        page.fill("Caption", "Boats");
+        page.key("Enter");
+        await designer.settle();
+
+        assert.deepEqual([designer.form().name, designer.form().caption], ["Main", "Boats"], outcome);
+        assert.equal(page.field("Name").value, "Main", outcome);
     }
 });
 
-test("no designer is opened for another file's rename, or while another tab is shown", async () => {
-    for (const [shown, from, to] of [["/lab/Main.xaml", "/lab/Other.bas", "/lab/More.bas"], [null, "/lab/Main.xaml", "/lab/Order.xaml"], ["/lab/Other.bas", "/lab/Main.xaml", "/lab/Order.xaml"]]) {
+// VS Code closes the designer of a renamed file before the rename is said to be done, and opens another.
+const renameForm = async (designer, by) => {
+    const { page } = designer;
+    designer.hold("save");
+    if (by === "the box") {
+        page.click(page.one(".surface"));
+        (await askName(designer)).enter("Order");
+    } else {
+        page.fill("Name", "Order");
+        if (by === "Tab") {
+            page.field("Caption").focus();
+        } else {
+            page.key("Enter");
+        }
+    }
+    await designer.settle();
+    await designer.closeAndRename(1, [["*/lab/Order.xaml"]], ["/lab/Main.xaml", "/lab/Order.xaml"]);
+    const next = designer.openAnother("/lab/Order.xaml");
+    await designer.release("save");
+    return next;
+};
+
+test("the designer opened under a form's new name goes on where the user was: on the property, or on the drawing", async () => {
+    for (const [by, focused] of [["Tab", page => page.field("Caption")], ["Enter", page => page.field("Name")], ["the box", page => page.one(".surface")]]) {
+        const next = await renameForm(await open(null), by);
+        assert.ok(focused(next));
+        assert.equal(next.document.activeElement, focused(next), by);
+        assert.equal(next.field("Caption").readOnly, false);
+    }
+});
+
+test("a designer opened by itself takes no focus, nor does one opened after the one that went on", async () => {
+    const designer = await open(null);
+    await renameForm(designer, "Tab");
+    for (const page of [(await open(null)).page, designer.openAnother("/lab/Order.xaml")]) {
+        await designer.settle();
+        assert.equal(page.document.activeElement, page.document.body);
+    }
+});
+
+test("the designer comes back in place of the text VS Code shows of a renamed form, or of one in a renamed folder", async () => {
+    for (const [shown, from, to] of [["/lab/Order.xaml", "/lab/Main.xaml", "/lab/Order.xaml"], ["/shop/Main.xaml", "/lab", "/shop"]]) {
         const designer = await open(null);
-        assert.deepEqual(await designer.closeAndRename(shown, [from, to]), []);
+        await designer.closeAndRename(1, [[`*${shown}`]], ["/lab/Other.bas", "/lab/More.bas"], [from, to]);
+        assert.deepEqual(designer.reopened(), ["here"]);
+    }
+});
+
+test("no designer is opened for another file's rename, or in place of a text that was open beside it", async () => {
+    for (const [tabs, from, to] of [[[["*/lab/Main.xaml"]], "/lab/Other.bas", "/lab/More.bas"], [[["*/lab/Order.xaml"], ["*/lab/Other.bas"]], "/lab/Main.xaml", "/lab/Order.xaml"]]) {
+        const designer = await open(null);
+        await designer.closeAndRename(2, tabs, [from, to]);
+        assert.deepEqual(designer.reopened(), []);
+    }
+});
+
+test("a designer behind another tab comes back once its tab is shown, and once only", async () => {
+    const designer = await open(null);
+    await designer.closeAndRename(1, [["*/lab/Program.bas", "/lab/Order.xaml!"]], ["/lab/Main.xaml", "/lab/Order.xaml"]);
+    assert.deepEqual(designer.reopened(), []);
+    designer.showTabs([["/lab/Program.bas", "*/lab/Order.xaml!"]]);
+    await designer.settle();
+    assert.deepEqual(designer.reopened(), ["here"]);
+    // the text the user opens later is what they asked for.
+    designer.showTabs([["*/lab/Order.xaml"]]);
+    await designer.settle();
+    assert.deepEqual(designer.reopened(), []);
+});
+
+test("a designer in another column comes back there without the focus, unless its text isn't saved: VS Code would ask about it", async () => {
+    for (const [text, reopened] of [["*/lab/Order.xaml", ["/lab/Order.xaml in 2"]], ["*/lab/Order.xaml!", []]]) {
+        const designer = await open(null);
+        await designer.closeAndRename(2, [["*/lab/Program.bas"], [text]], ["/lab/Main.xaml", "/lab/Order.xaml"]);
+        assert.deepEqual(designer.reopened(), reopened);
     }
 });
 

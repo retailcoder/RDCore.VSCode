@@ -44,7 +44,8 @@ export async function openDesigner(controls) {
     const renamedFiles = new Signal();
     const closed = new Signal();
     const commands = [];
-    const activeTabGroup = { activeTab: undefined };
+    const tabsChanged = new Signal();
+    const tabGroups = { all: [], activeTabGroup: { tabs: [] }, onDidChangeTabs: tabsChanged.event, onDidChangeTabGroups: () => nothing };
     const documents = new Map();
     const document = (path, text) => {
         const made = { uri: new Uri(path), version: 1, text, getText: () => made.text };
@@ -59,6 +60,7 @@ export async function openDesigner(controls) {
     const boxes = [];
     const nothing = { dispose() {} };
     const never = () => nothing;
+    const kept = new Map();
     let provider;
     const vscode = {
         Uri,
@@ -75,13 +77,17 @@ export async function openDesigner(controls) {
                 this.uri = uri;
             }
         },
-        TabInputCustom: class {},
+        TabInputCustom: class {
+            constructor(uri, viewType) {
+                Object.assign(this, { uri, viewType });
+            }
+        },
         TextEditorSelectionChangeKind: {},
         l10n: { t: (text, ...values) => text.replace(/\{(\d)\}/g, (_, at) => values[at]) },
         env: { language: "en" },
         commands: { registerCommand: never, executeCommand: async (...command) => void commands.push(command) },
         window: {
-            tabGroups: { all: [], activeTabGroup, onDidChangeTabs: never }, visibleTextEditors: [], onDidChangeTextEditorSelection: never,
+            tabGroups, visibleTextEditors: [], onDidChangeTextEditorSelection: never,
             registerCustomEditorProvider: (_, given) => ((provider = given), nothing),
             createInputBox() {
                 const [accepted, hidden, valueChanged] = [new Signal(), new Signal(), new Signal()];
@@ -112,6 +118,7 @@ export async function openDesigner(controls) {
     const wait = what => (held.has(what) ? new Promise(resolve => waiting.push({ what, resolve })) : undefined);
     const unknown = [];
     const refusals = new Map();
+    const handled = new Set();
     const answers = {
         show(form) {
             const at = control => (control ? { left: control.left, top: control.top } : { left: 0, top: 0 });
@@ -142,7 +149,8 @@ export async function openDesigner(controls) {
             if (control) {
                 find(form, control);
             }
-            return { events: [], problem: null };
+            const event = (name, more) => ({ name, description: `${name}.`, isDefault: false, isHandled: handled.has(`${control?.name ?? "Form"}_${name}`), ...more });
+            return { events: [event("MouseDown"), event("Click", { isDefault: true }), event("Enter")], problem: null };
         },
         handler: (form, { control }) => (find(form, control), { uri: null, position: null, edit: null, problem: null }),
         toolbox: () => ({ classes: [{ className: "CommandButton", label: "Button", group: "Common", width: 80, height: 24 }] }),
@@ -245,7 +253,7 @@ export async function openDesigner(controls) {
     const modules = { vscode, "vscode-languageclient/node": required("vscode-languageserver-protocol") };
     const loaded = { exports: {} };
     new Function("require", "module", "exports", code)(name => modules[name] ?? required(name), loaded, loaded.exports);
-    loaded.exports.registerDesigner({ extensionUri: new Uri("/ext"), subscriptions: [], globalState: { get: (_, value) => value, update: async () => {} } }, platform);
+    loaded.exports.registerDesigner({ extensionUri: new Uri("/ext"), subscriptions: [], globalState: { get: (key, value) => kept.get(key) ?? value, update: async (key, value) => void kept.set(key, value) } }, platform);
 
     // everything that isn't held comes to its end.
     const settle = async () => {
@@ -255,11 +263,11 @@ export async function openDesigner(controls) {
     };
 
     /** A page and its editor, on the form's document. */
-    function openPage(state) {
+    function openPage(state, document = main) {
         const received = new Signal();
         const early = [];
         let page;
-        provider.resolveCustomTextEditor(main, {
+        provider.resolveCustomTextEditor(document, {
             active: true, onDidDispose: closed.event,
             webview: {
                 asWebviewUri: uri => uri, onDidReceiveMessage: received.event,
@@ -300,14 +308,31 @@ export async function openDesigner(controls) {
         },
         /** The platform fails at a request, or VS Code refuses an edit of several files. */
         fail: method => refusals.set(method, new Error("gone")),
-        /** VS Code closes the designer, shows a file as text in its place, or another tab for null, and tells of files renamed, by their paths. */
-        async closeAndRename(shown, ...files) {
+        /** The module has the handler of an event of a control, and the editor hears of the module's change. */
+        async writeHandler(name) {
+            handled.add(name);
+            setText(documents.get("file:///lab/Main.rdform"), name);
+            await settle();
+        },
+        /** VS Code closes the designer, which was in a column, has these tabs then (showTabs), and tells of files renamed, by their paths. */
+        async closeAndRename(column, tabs, ...files) {
             closed.fire();
-            activeTabGroup.activeTab = { input: shown && new vscode.TabInputText(new Uri(shown)) };
+            this.showTabs(tabs, { closed: [{ input: new vscode.TabInputCustom(new Uri("/lab/Main.xaml"), "rdcore.formDesigner"), group: { viewColumn: column } }] });
             renamedFiles.fire({ files: files.map(([from, to]) => ({ oldUri: new Uri(from), newUri: new Uri(to) })) });
             await settle();
-            return commands.filter(([command]) => command === "reopenActiveEditorWith");
         },
+        /** The text editors in each column, the first of them the active one: a path, after a * for the one shown and with a ! for one not saved. */
+        showTabs(columns, event = { closed: [] }) {
+            tabGroups.all = columns.map((names, index) => {
+                const tabs = names.map(name => ({ input: new vscode.TabInputText(new Uri(name.replace(/[*!]/g, ""))), isActive: name.includes("*"), isDirty: name.includes("!") }));
+                return { viewColumn: index + 1, isActive: index === 0, tabs, activeTab: tabs.find(({ isActive }) => isActive) };
+            });
+            tabGroups.activeTabGroup = tabGroups.all[0];
+            tabsChanged.fire(event);
+        },
+        /** How the designer was opened again since the last time this was asked: in the active editor, or in another column. */
+        reopened: () => commands.splice(0).filter(([command]) => /open/i.test(command)).map(([command, ...args]) =>
+            command === "reopenActiveEditorWith" ? "here" : `${args[0].path} in ${args[2].viewColumn}${args[2].preserveFocus ? "" : ", with the focus"}`),
         /** The user closes the platform's question about a rename with no answer. */
         giveUpRenames: () => (givesUp = true),
         refuseEdits: (typed = () => {}) => (refused = typed),
@@ -319,7 +344,7 @@ export async function openDesigner(controls) {
             setText(main, texts[text]);
             await settle();
         },
-        openAnother: () => openPage().page,
+        openAnother: path => openPage(undefined, path && documents.get(`file://${path}`)).page,
         /** VS Code makes the page again after it hid it, with the state it kept. */
         async makeAgain() {
             const made = load(page.state);

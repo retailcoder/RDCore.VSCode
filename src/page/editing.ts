@@ -1,7 +1,7 @@
 // Editing on the page: moves and sizes by mouse and keys, the toolbox, delete. The page moves boxes by itself while the user drags; the platform is
 // asked once, when they let go, and decides what the text becomes.
 import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type ToolboxClass, keyOf } from "../designer";
-import { el, format, setAttributes } from "./dom";
+import { el, setAttributes } from "./dom";
 import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
 
@@ -35,7 +35,7 @@ export class Editing {
     private stepped: readonly Move[] | undefined;
 
     private readonly tools = el("div", { class: "tools" });
-    private readonly toolbox: HTMLElement;
+    readonly toolbox: HTMLElement;
     private readonly toolbar: HTMLElement;
     private readonly deleteButton: HTMLButtonElement;
     private readonly tabButton: HTMLButtonElement;
@@ -59,7 +59,7 @@ export class Editing {
             el("label", {}, grid, strings.snap),
             this.deleteButton,
             this.tabButton);
-        this.toolbox = el("aside", { class: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
+        this.toolbox = el("aside", { class: "toolbox", id: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
 
         surface.append(this.handles, this.rubber, this.measure);
         document.body.append(this.ghost);
@@ -101,11 +101,12 @@ export class Editing {
         this.tabButton.hidden = !canCode;
         if (canEdit) {
             document.body.prepend(this.toolbar);
-            this.page.body.prepend(this.toolbox);
+            this.page.body.prepend(this.toolbox, this.page.toolboxBorder.element);
         } else {
             this.cancel();
             this.toolbar.remove();
             this.toolbox.remove();
+            this.page.toolboxBorder.element.remove();
         }
         const { keys, codeKeys } = this.page.strings;
         this.page.surface.setAttribute("aria-description", canEdit ? (canCode ? `${keys} ${codeKeys}` : keys) : "");
@@ -131,7 +132,9 @@ export class Editing {
 
     // a tool is dragged onto the form, or chosen and then drawn on it; with the keyboard, or a double-click, its control goes on the form at once.
     private tool(tool: ToolboxClass): HTMLElement {
-        const button = el("button", { type: "button", class: "tool", "aria-pressed": "false", title: format(this.page.strings.toolHint, tool.label) }, icon(tool.icon), el("span", {}, tool.label));
+        // a narrow toolbox shows the icon only, and the name of a tool that has none.
+        const button = el("button", { type: "button", class: tool.icon ? "tool" : "tool plain", "aria-pressed": "false", "aria-label": tool.label, title: `${tool.label}\n${this.page.strings.toolHint}` },
+            icon(tool.icon), el("span", {}, tool.label));
         button.dataset.className = tool.className;
         button.addEventListener("pointerdown", event => {
             if (event.button === 0) {
