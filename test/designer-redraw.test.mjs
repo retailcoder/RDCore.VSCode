@@ -45,6 +45,8 @@ function open(tab = "category") {
 }
 
 const last = (page, type) => page.posted.filter(message => message.type === type).at(-1);
+// two elements are compared as such: a message that shows both walks the whole page.
+const isSame = (element, other, message) => assert.ok(element === other, message);
 const edits = page => page.posted.filter(message => message.type === "edit").map(({ action }) => [action.property, action.value]);
 const reset = (page, name) => page.row(name).querySelector(".reset");
 // the editor's answer to the last edit: it, the picture of the new text, and the properties read again.
@@ -78,8 +80,8 @@ test("a list pressed while a typed value's answer comes is still the list presse
         const page = open();
         const pressed = typeAndPress(page, () => page.field(name));
         page.release();
-        assert.equal(page.field(name), pressed, name);
-        assert.equal(page.document.activeElement, pressed, name);
+        isSame(page.field(name), pressed, name);
+        isSame(page.document.activeElement, pressed, name);
         assert.equal(pressed.getAttribute("aria-expanded"), name === "Font" ? "true" : null, name);
     }
 });
@@ -90,7 +92,7 @@ test("another field pressed while a typed value's answer comes is the field that
     pressed.setSelectionRange(1, 1);
     page.release();
     answer(page, listed("40"));
-    assert.equal(page.document.activeElement, pressed);
+    isSame(page.document.activeElement, pressed);
     page.type("l");
     assert.equal(page.field("Caption").value, "Glo");
     assert.equal(page.field("Top").value, "40");
@@ -112,11 +114,11 @@ test("the keyboard stays on a button an answer keeps, and goes to its row's fiel
     const page = open();
     reset(page, "BackColor").focus();
     page.send(listed("40"));
-    assert.equal(page.document.activeElement, reset(page, "BackColor"));
+    isSame(page.document.activeElement, reset(page, "BackColor"));
 
     reset(page, "Top").focus();
     page.send(listed("8"));
-    assert.equal(page.document.activeElement, page.field("Top"));
+    isSame(page.document.activeElement, page.field("Top"));
 });
 
 test("a value the platform refused goes back into the row's field, which stays", () => {
@@ -124,7 +126,7 @@ test("a value the platform refused goes back into the row's field, which stays",
     const pressed = typeAndPress(page, () => page.field("Caption"), { value: "abc", properties: listed("8") });
     page.release();
     assert.equal(page.field("Top").value, "8");
-    assert.equal(page.field("Caption"), pressed);
+    isSame(page.field("Caption"), pressed);
 });
 
 test("an event's button, a bar's button, a tool and an error's line each keep a click that an answer comes under", () => {
