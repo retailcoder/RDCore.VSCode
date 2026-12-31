@@ -148,7 +148,7 @@ Décochez **Aligner sur la grille** pour désactiver la grille. Avec une platefo
 ### Le code d'un formulaire
 
 - **Procédures d'événement :** double-cliquez sur un contrôle ou sur le formulaire, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
-- **Événements :** l'onglet **Événements** contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. Le bouton **…** d'un événement, un double-clic dessus ou Entrée mène à sa procédure, que la plateforme écrit quand le module n'en a pas.
+- **Événements :** l'onglet **Événements** contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. Le bouton **…** d'un événement, un double-clic sur sa ligne ou Entrée mène à sa procédure, que la plateforme écrit quand le module n'en a pas.
 - **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations. Le formulaire se renomme de la même façon, et ses deux fichiers avec lui.
 - **Police :** le bouton à côté d'une police ouvre une boîte de dialogue avec son nom, sa taille et ses styles.
 - **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche, à côté de chaque contrôle où la touche Tab s'arrête, son rang.

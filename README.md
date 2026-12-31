@@ -148,7 +148,7 @@ Clear **Snap to grid** to turn the grid off. With a platform of v0.7.2-alpha, re
 ### The code of a form
 
 - **Event procedures:** double-click a control or the form, or press Enter, to go to the procedure of its default event. The platform writes it when the module has none, and you save it as any other change.
-- **Events:** the **Events** tab has the events of the selected control, or of the form. The ones the module handles are in bold, and the default one is marked. The **…** button of an event, a double-click on it or Enter goes to its procedure, which the platform writes when the module has none.
+- **Events:** the **Events** tab has the events of the selected control, or of the form. The ones the module handles are in bold, and the default one is marked. The **…** button of an event, a double-click on its row or Enter goes to its procedure, which the platform writes when the module has none.
 - **Rename:** press F2, use **Rename…** in the context menu, or change the **Name** property. The platform renames the control with its event procedures and its uses. The form is renamed the same way, and its two files with it.
 - **Font:** the button beside a font opens a dialog with its name, size and styles.
 - **Tab order:** the **Tab order** button shows, beside each control the Tab key stops on, its turn.
