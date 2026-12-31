@@ -205,15 +205,16 @@ export class PropertyList {
         const showValue = (property: FormProperty): void => {
             const shown = property.display ?? property.value;
             setAttributes(valueText, { title: shown ?? undefined });
-            if (shown === null) {
-                valueText.replaceChildren(el("em", {}, this.strings.severalValues));
-            } else {
+            if (shown !== null) {
                 say(valueText, shown);
+            } else if (!valueText.querySelector("em")) {
+                valueText.replaceChildren(el("em", {}, this.strings.severalValues));
             }
         };
 
         if (kind === "read") {
             let square: HTMLElement | undefined;
+            let squared: string | null = null;
             element.append(valueText);
             element.tabIndex = 0;
             element.setAttribute("aria-describedby", "property-description");
@@ -222,11 +223,14 @@ export class PropertyList {
                 update: property => {
                     mark(property);
                     showValue(property);
-                    square?.remove();
                     const color = property.editor === "color" ? property.value : null;
-                    square = color === null ? undefined : swatch(color, format(this.strings.colorOf, color));
-                    if (square) {
-                        element.insertBefore(square, valueText);
+                    if (color !== squared) {
+                        square?.remove();
+                        squared = color;
+                        square = color === null ? undefined : swatch(color, format(this.strings.colorOf, color));
+                        if (square) {
+                            element.insertBefore(square, valueText);
+                        }
                     }
                 },
             };
