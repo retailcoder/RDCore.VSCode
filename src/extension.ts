@@ -5,13 +5,16 @@ import {
     LanguageClient,
     LanguageClientOptions,
     Location as LspLocation,
+    MessageType,
     Position as LspPosition,
     Range as LspRange,
     ServerOptions,
+    ShowMessageRequest,
+    type ShowMessageRequestParams,
     State,
     StreamInfo,
 } from "vscode-languageclient/node";
-import { designerVersion } from "./designer";
+import { RenameMethod, designerVersion } from "./designer";
 import { type DesignerPlatform, registerDesigner } from "./designerEditor";
 import { type EditedFiles, applyThenSave } from "./edits";
 import {
@@ -28,6 +31,7 @@ import {
     projectWorkspaceFolder,
     servedDocuments,
 } from "./launch";
+import { Questions } from "./questions";
 import {
     type ContributedSetting,
     type ListSettingValueParams,
@@ -67,13 +71,23 @@ function setDesigner(state: typeof designer): void {
     }
 }
 
+const questions = new Questions();
+
+function showQuestion({ type, message, actions = [] }: ShowMessageRequestParams) {
+    const show = type === MessageType.Error ? vscode.window.showErrorMessage
+        : type === MessageType.Warning ? vscode.window.showWarningMessage
+        : vscode.window.showInformationMessage;
+    return questions.ask(modal => show(message, { modal }, ...actions));
+}
+
 const designerPlatform: DesignerPlatform = {
     version: () => designer,
     request: async (method, params) => {
         if (!client) {
             throw new Error(vscode.l10n.t("The language server isn't running."));
         }
-        return client.sendRequest(method, params);
+        // the designer does nothing else until a rename is answered, and the server may ask the user about it first.
+        return method === RenameMethod ? questions.during(() => client!.sendRequest(method, params)) : client.sendRequest(method, params);
     },
     applyEdit: async (edit, refactoring) =>
         vscode.workspace.applyEdit(await client!.protocol2CodeConverter.asWorkspaceEdit(edit), { isRefactoring: refactoring }),
@@ -304,6 +318,7 @@ async function start(): Promise<void> {
     };
 
     client = new LanguageClient(ClientId, ClientName, serverOptions, clientOptions);
+    client.onRequest(ShowMessageRequest.type, showQuestion);
     client.onRequest(ListSettingValueMethod, (change: ListSettingValueParams) => listSettingValue(change));
     client.onDidChangeState(({ newState }) => setDesigner(newState === State.Running ? designerVersion(client?.initializeResult?.capabilities)
         : newState === State.Starting ? "starting" : undefined));
