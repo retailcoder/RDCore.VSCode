@@ -70,8 +70,7 @@ export class Editing {
             this.deleteButton,
             el("span", { class: "separator", role: "separator", "aria-orientation": "vertical" }),
             this.tabButton,
-            this.snapButton,
-            this.gridButton);
+            el("span", { class: "group" }, this.snapButton, this.gridButton));
         this.toolbox = el("aside", { class: "toolbox", id: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
 
         surface.append(this.handles, this.rubber, this.measure);
