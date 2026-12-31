@@ -31,8 +31,11 @@ button, select, input { font: inherit; color: inherit; }
 .side { display: flex; flex: none; flex-direction: column; border-inline-start: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
 .border { z-index: 5; flex: none; width: 7px; margin: 0 -3px; padding: 0 2px; background-clip: content-box; cursor: ew-resize; touch-action: none; user-select: none; }
 .border:hover, .border:active, .border:focus-visible { background-color: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder)); }
-.tabs { display: flex; flex: none; margin-top: 6px; padding: 0 4px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
-.tab { flex: 1 1 auto; min-width: 0; padding: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; opacity: .8; cursor: pointer; }
+.tabs { display: flex; flex: none; margin-top: 6px; padding: 0 4px; overflow: hidden; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+.tab { display: flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 4px; padding: 4px; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; opacity: .8; cursor: pointer; }
+.tab .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
+/* a tab never shrinks, so that names that don't all fit overflow the row (tabs.ts). */
+.tabs.icons span { display: none; }
 .tab:hover { opacity: 1; }
 .tab[aria-selected="true"] { border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); opacity: 1; }
 .panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }

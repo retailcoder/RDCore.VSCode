@@ -71,6 +71,8 @@ class Element extends Target {
     scrollTop = 0;
     offsetWidth = 0;
     offsetHeight = 0;
+    clientWidth = 0;
+    scrollWidth = 0;
 
     constructor(document, tag) {
         super();
@@ -306,6 +308,13 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
     document.body.append(strings);
 
     const posted = [];
+    // who watches the size of what: nothing has one here, so a test says what changed.
+    const watched = [];
+    class ResizeObserver {
+        constructor(changed) {
+            this.observe = element => watched.push({ element, changed });
+        }
+    }
     let kept = state;
     function Option(label, value = label) {
         const option = document.createElement("option");
@@ -314,7 +323,7 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         return option;
     }
     vm.runInNewContext(fs.readFileSync(new URL("../../dist/designer.js", import.meta.url), "utf8"), {
-        document, window, Option, HTMLInputElement: Input, setTimeout: run => setImmediate(run),
+        document, window, Option, ResizeObserver, HTMLInputElement: Input, setTimeout: run => setImmediate(run),
         // a copy of each message, made in this realm, as a message is one.
         acquireVsCodeApi: () => ({ postMessage(message) {
                 const copy = JSON.parse(JSON.stringify(message));
@@ -359,6 +368,10 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
         resize(width) {
             window.innerWidth = width;
             window.fire("resize");
+        },
+        /** An element the page watches has another size. */
+        resized(element) {
+            watched.filter(one => one.element === element).forEach(one => one.changed());
         },
         /** The editor tells the page something. */
         send: data => window.fire("message", { data }),

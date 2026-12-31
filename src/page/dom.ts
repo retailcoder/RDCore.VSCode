@@ -24,6 +24,20 @@ export function format(text: string, ...values: (string | number)[]): string {
     return text.replace(/\{(\d)\}/g, (_, index) => String(values[Number(index)]));
 }
 
+const Svg = "http://www.w3.org/2000/svg";
+
+/** An icon of one path in a 16 by 16 box, in the colour of the text, that a screen reader doesn't see; with no path it takes its place all the same. */
+export function icon(data: string | undefined): SVGSVGElement {
+    const svg = document.createElementNS(Svg, "svg");
+    setAttributes(svg, { class: "icon", viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false" });
+    if (data) {
+        const path = document.createElementNS(Svg, "path");
+        path.setAttribute("d", data);
+        svg.append(path);
+    }
+    return svg;
+}
+
 /** The order of names in an alphabetical list, whatever their case. */
 export function byName(a: { readonly name: string }, b: { readonly name: string }): number {
     return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });

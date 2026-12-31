@@ -126,7 +126,7 @@ RDCore v0.8.0-alpha ou une version ultérieure ajoute ce que décrit [le code d'
 
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
-- **Panneaux :** glissez la bordure de la boîte à outils ou des propriétés pour changer sa largeur, ou déplacez-la avec les flèches, Début et Fin. Une boîte à outils étroite n'affiche que ses icônes. Dans un éditeur étroit, les panneaux rétrécissent avant le dessin.
+- **Panneaux :** glissez la bordure de la boîte à outils ou des propriétés pour changer sa largeur, ou déplacez-la avec les flèches, Début et Fin. Une boîte à outils étroite n'affiche que ses icônes, comme les onglets des propriétés quand leurs noms n'y tiennent pas. Dans un éditeur étroit, les panneaux rétrécissent avant le dessin.
 - **Propriétés :** l'onglet **Par catégorie** les affiche en groupes, et l'onglet **De A à Z** en une seule liste.
 - **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.

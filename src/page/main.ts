@@ -10,6 +10,7 @@ import { ancestorsOf, byKey, withMoves } from "./layout";
 import { NamesFrom, PropertiesLimits, ToolboxLimits, fit } from "./panels";
 import { PropertyList } from "./properties";
 import { Tabs } from "./tabs";
+import { TabIcons } from "./tabIcons";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void; getState(): unknown; setState(state: unknown): void };
 
@@ -29,7 +30,11 @@ export class Page {
         (control, newName) => this.rename(control, newName), this.folds);
     readonly toolboxBorder = new Border(strings.toolboxWidth, "toolbox", ToolboxLimits, 1, width => this.widen("toolbox", width), () => this.keepWidth("toolbox"));
     private readonly sideBorder = new Border(strings.propertiesWidth, "side", PropertiesLimits, -1, width => this.widen("properties", width), () => this.keepWidth("properties"));
-    private readonly tabs = new Tabs<PanelTab>(strings.properties, { category: strings.byCategory, name: strings.byName, events: strings.events }, tab => {
+    private readonly tabs = new Tabs<PanelTab>(strings.properties, {
+        category: { name: strings.byCategory, icon: TabIcons.category },
+        name: { name: strings.byName, icon: TabIcons.name },
+        events: { name: strings.events, icon: TabIcons.events },
+    }, tab => {
         this.showTab(tab);
         this.post({ type: "panels", panels: { tab } });
     });

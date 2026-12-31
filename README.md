@@ -126,7 +126,7 @@ RDCore v0.8.0-alpha or later adds what [the code of a form](#the-code-of-a-form)
 
 - **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
-- **Panels:** drag the border of the toolbox or of the properties to resize it, or move it with the arrow keys, Home and End. A narrow toolbox shows its icons only. On a narrow editor, the panels shrink before the drawing does.
+- **Panels:** drag the border of the toolbox or of the properties to resize it, or move it with the arrow keys, Home and End. A narrow toolbox shows its icons only, and so do the tabs of the properties when their names don't fit. On a narrow editor, the panels shrink before the drawing does.
 - **Properties:** the **By category** tab has them in groups, and the **A to Z** tab in one list.
 - **Groups:** the groups of the toolbox and of the properties fold. The folded groups, the widths of the panels and the tab stay as you left them.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.

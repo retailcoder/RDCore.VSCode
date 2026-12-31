@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { button, openDesigner } from "./support/designer.mjs";
 import { loadPage } from "./support/page.mjs";
 
-const { DrawingRoom, NamesFrom, PropertiesLimits, ToolboxLimits, fit } = createRequire(import.meta.url)("../out/panels.js");
+const { DrawingRoom, PropertiesLimits, ToolboxLimits, fit } = createRequire(import.meta.url)("../out/panels.js");
 const id = name => ({ name, index: null });
 const control = name => ({
     control: name && id(name), className: name ? "CommandButton" : "Form", parent: null, page: null, bounds: { left: 8, top: 8, width: 80, height: 24 }, isShown: true,
@@ -44,7 +44,7 @@ const handlers = page => page.posted.filter(({ type }) => type === "handler").ma
 
 test("the toolbox shows its icons only under the width of a name, which the tool then has for its tooltip and its screen-reader name", () => {
     const page = open();
-    for (const [width, icons] of [[NamesFrom, false], [NamesFrom - 1, true], [NamesFrom, false]]) {
+    for (const [width, icons] of [[120, false], [119, true], [120, false]]) {
         page.send({ type: "panels", panels: { toolbox: width, properties: 280, tab: "category" } });
         assert.equal(toolbox(page).classList.contains("icons"), icons, `${width}`);
     }
@@ -121,6 +121,48 @@ test("the properties are in the platform's categories, or all by name with no ca
     assert.equal(page.one(".properties").querySelector(".fold"), null);
     page.click(tab(page, "category"));
     assert.deepEqual(names(), ["Top", "Width", "Tag", "caption"]);
+});
+
+test("each tab has its icon before its name, which is its tooltip and accessible name, the icon hidden from a screen reader", () => {
+    const page = open();
+    const paths = page.all("[role=\"tab\"]").map(one => {
+        const [icon, name] = one.children;
+        assert.deepEqual([icon.tagName, icon.getAttribute("aria-hidden"), name.textContent], ["SVG", "true", one.getAttribute("title")]);
+        assert.equal(one.getAttribute("aria-label"), name.textContent);
+        return icon.querySelector("path").getAttribute("d");
+    });
+    assert.deepEqual(page.all("[role=\"tab\"]").map(one => one.getAttribute("title")), ["byCategory", "byName", "events"]);
+    assert.equal(new Set(paths).size, 3);
+});
+
+test("the tabs show their icons alone while the three names don't all fit whole, and the names again once they do", () => {
+    const page = open();
+    const row = page.one(".tabs");
+    // a layout: the row's content is as wide as its names, or as its icons once the names are gone.
+    let room = 300;
+    let names = 250;
+    Object.defineProperties(row, {
+        clientWidth: { get: () => room },
+        scrollWidth: { get: () => Math.max(room, row.classList.contains("icons") ? 80 : names) },
+    });
+    for (const [width, icons] of [[300, false], [249, true], [220, true], [250, false], [200, true], [480, false]]) {
+        room = width;
+        page.resized(row);
+        assert.equal(row.classList.contains("icons"), icons, `${width}`);
+    }
+});
+
+test("an Events tab that comes or goes is counted among the names that have to fit", () => {
+    const page = open({ canCode: false });
+    const row = page.one(".tabs");
+    Object.defineProperties(row, {
+        clientWidth: { get: () => 200 },
+        scrollWidth: { get: () => (row.classList.contains("icons") || tab(page, "events").hidden ? 200 : 250) },
+    });
+    for (const [canCode, icons] of [[true, true], [false, false], [true, true]]) {
+        page.send({ type: "platform", canEdit: true, canCode });
+        assert.equal(row.classList.contains("icons"), icons, `${canCode}`);
+    }
 });
 
 test("the tabs follow the arrows, Home and End, and one of them is a stop of the Tab key", () => {

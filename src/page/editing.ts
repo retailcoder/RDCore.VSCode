@@ -1,11 +1,9 @@
 // Editing on the page: moves and sizes by mouse and keys, the toolbox, delete. The page moves boxes by itself while the user drags; the platform is
 // asked once, when they let go, and decides what the text becomes.
 import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type ToolboxClass, keyOf } from "../designer";
-import { el, setAttributes } from "./dom";
+import { el, icon, setAttributes } from "./dom";
 import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
-
-const Svg = "http://www.w3.org/2000/svg";
 
 // how far the mouse goes before a press is a drag.
 const DragDistance = 4;
@@ -132,7 +130,7 @@ export class Editing {
 
     // a tool is dragged onto the form, or chosen and then drawn on it; with the keyboard, or a double-click, its control goes on the form at once.
     private tool(tool: ToolboxClass): HTMLElement {
-        // a narrow toolbox shows the icon only, and the name of a tool that has none.
+        // a narrow toolbox shows the icon only, and the name of a tool that has none. The platform's text is only ever an attribute.
         const button = el("button", { type: "button", class: tool.icon ? "tool" : "tool plain", "aria-pressed": "false", "aria-label": tool.label, title: `${tool.label}\n${this.page.strings.toolHint}` },
             icon(tool.icon), el("span", {}, tool.label));
         button.dataset.className = tool.className;
@@ -533,16 +531,4 @@ export function setBox(element: HTMLElement, { left, top, width, height }: Bound
     style.top = `${top}px`;
     style.width = `${width}px`;
     style.height = `${height}px`;
-}
-
-// a tool's icon, made here: the platform's text is only ever an attribute. With none, the box stays, so that the labels stay in line.
-function icon(data: string | undefined): SVGSVGElement {
-    const svg = document.createElementNS(Svg, "svg");
-    setAttributes(svg, { class: "icon", viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false" });
-    if (data) {
-        const path = document.createElementNS(Svg, "path");
-        path.setAttribute("d", data);
-        svg.append(path);
-    }
-    return svg;
 }

@@ -11,7 +11,7 @@ export const ToolboxLimits: Limits = { least: 36, most: 200 };
 export const PropertiesLimits: Limits = { least: 200, most: 480 };
 
 /** Under this width, the toolbox shows its icons only. */
-export const NamesFrom = 72;
+export const NamesFrom = 120;
 
 /** The room the drawing keeps on a narrow editor, for as long as the panels have some to give. */
 export const DrawingRoom = 240;
