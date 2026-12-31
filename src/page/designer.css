@@ -1,13 +1,15 @@
 /* every colour is the theme's: light, dark and high contrast. The form's own colours are in its picture. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* the one height of the lists, fields and buttons; a minimum where a larger font may need more. */
+:root { --control-height: 24px; }
 html, body { height: 100%; }
 body { display: flex; flex-direction: column; margin: 0; padding: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: var(--vscode-font-size) var(--vscode-font-family); }
 button, select, input { font: inherit; color: inherit; }
 :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
-.toolbar button { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
+.toolbar button { display: flex; align-items: center; justify-content: center; width: var(--control-height); height: var(--control-height); padding: 0; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
 .toolbar .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
 .toolbar .separator { align-self: stretch; border-inline-start: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
 /* outside the button: inside, a pressed one's border would hide it. */
@@ -57,12 +59,12 @@ body.vscode-high-contrast .grid .dot { fill-opacity: 1; }
 .field { display: flex; align-items: center; gap: 8px; padding: 6px 8px 0; }
 .field select { flex: 1; min-width: 0; }
 .field label { min-width: 48px; }
-select, input { min-height: 22px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, transparent)); }
+select, input { min-height: var(--control-height); color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, transparent)); }
 .properties, .events { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .rows { flex: 1; overflow: auto; }
 .rows p, .events > p { margin: 8px; }
 .category { position: sticky; top: 0; z-index: 1; padding: 3px 8px; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background)); }
-.fold { display: block; width: 100%; text-align: start; border: 0; cursor: pointer; }
+.fold { display: block; width: 100%; min-height: var(--control-height); text-align: start; border: 0; cursor: pointer; }
 .fold::before { display: inline-block; width: 1.2em; content: "\25BE"; }
 .fold[aria-expanded="false"]::before { content: "\25B8"; }
 .property { display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 1px 8px; }
@@ -72,8 +74,8 @@ select, input { min-height: 22px; color: var(--vscode-input-foreground); backgro
 .property.changed .value, .property.changed input, .property.changed select { font-weight: 600; }
 .description { min-height: 4.5em; max-height: 25%; padding: 6px 8px; overflow: auto; border-top: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
 .property input, .property select { flex: 1; width: 0; min-width: 0; }
-.reset, .more { padding: 0 4px; background: none; border: 0; cursor: pointer; }
-.more { min-width: 24px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, var(--vscode-dropdown-border, transparent)); border-radius: 2px; }
+.reset, .more { min-width: var(--control-height); min-height: var(--control-height); padding: 0 4px; background: none; border: 0; cursor: pointer; }
+.more { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, var(--vscode-dropdown-border, transparent)); border-radius: 2px; }
 .more:hover { background: var(--vscode-button-secondaryHoverBackground); }
 dialog.font { min-width: 260px; max-width: 90vw; padding: 12px 16px; color: var(--vscode-editorWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, var(--vscode-focusBorder))); }
 dialog.font::backdrop { background: rgb(0 0 0 / 40%); }
@@ -94,7 +96,7 @@ dialog.font .row input { flex: 1; min-width: 0; }
 .toolbox.icons :is(h2, .fold, .tool:not(.plain) span, .plain .icon) { display: none; }
 .toolbox.icons .content[hidden] { display: block !important; }
 .toolbox.icons .tool { justify-content: center; padding-inline: 0; }
-.tool { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px; text-align: start; white-space: nowrap; background: none; border: 1px solid transparent; cursor: grab; touch-action: none; }
+.tool { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--control-height); padding: 0 8px; text-align: start; white-space: nowrap; background: none; border: 1px solid transparent; cursor: grab; touch-action: none; }
 .tool .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
 .tool span { overflow: hidden; text-overflow: ellipsis; }
 .tool:hover { background: var(--vscode-list-hoverBackground); }
