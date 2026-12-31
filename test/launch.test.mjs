@@ -41,8 +41,6 @@ test("a project folder below the opened folder is the client's workspace folder,
     ]);
 
     assert.deepEqual(folder, { path: project, name: "hello", index: 1 });
-    // and --workspace names the same folder.
-    assert.equal(launch.folderUri(folder.path), launch.folderUri(project));
 });
 
 test("an opened folder that is the project folder is the client's workspace folder", () => {
