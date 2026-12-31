@@ -1,9 +1,11 @@
 // The list of the selection's properties, by category or by name, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
 import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, NameProperty, keyOf } from "../designer";
-import { byName, el, format } from "./dom";
+import { ComboBox } from "./comboBox";
+import { byName, el, format, setAttributes } from "./dom";
 import type { Folds } from "./folds";
 import { askFont } from "./fontDialog";
+import { picker, swatch } from "./swatch";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
@@ -15,7 +17,7 @@ export class PropertyList {
     private canEdit = false;
     private canCode = false;
     private last: { controls: readonly ControlId[]; result: PropertiesResult } | undefined;
-    // the field whose text the user is changing: the list is not made again under it.
+    // the field whose text the user is changing, or whose list or picker is open: the list of properties is not made again under it.
     private typing: HTMLElement | undefined;
     private byCategory = true;
     private held = false;
@@ -25,13 +27,18 @@ export class PropertyList {
         this.rows.addEventListener("click", event => this.describe(event.target));
         this.rows.addEventListener("input", event => (this.typing = event.target as HTMLElement));
         this.rows.addEventListener("change", () => (this.typing = undefined));
-        this.rows.addEventListener("focusout", () => {
-            if (this.typing) {
-                this.typing = undefined;
-                // the focus is where it goes by then.
-                setTimeout(() => this.draw());
+        this.rows.addEventListener("focusout", event => {
+            // a window that loses the keyboard, to another one or to a picker, leaves the field its focus.
+            if (this.typing && document.activeElement !== event.target) {
+                this.letGo();
             }
         });
+    }
+
+    // what came meanwhile is drawn, once the focus is where it goes.
+    private letGo(): void {
+        this.typing = undefined;
+        setTimeout(() => this.draw());
     }
 
     enable(canEdit: boolean, canCode: boolean): void {
@@ -53,7 +60,12 @@ export class PropertyList {
     hold(held: boolean): void {
         this.held = held;
         for (const field of this.rows.querySelectorAll<HTMLInputElement>("input")) {
-            field.readOnly = held;
+            // a picker has no such thing as reading only.
+            if (field.type === "color") {
+                field.disabled = held;
+            } else {
+                field.readOnly = held;
+            }
         }
     }
 
@@ -80,7 +92,7 @@ export class PropertyList {
     }
 
     private fieldOf(row: HTMLElement): HTMLElement {
-        return row.querySelector<HTMLElement>("input, select, button.more") ?? row;
+        return row.querySelector<HTMLElement>("input[type=\"text\"], select, button.more") ?? row;
     }
 
     /** Whether the user has typed in a field what isn't sent yet. */
@@ -108,6 +120,7 @@ export class PropertyList {
             ? document.activeElement!.closest<HTMLElement>("[data-fold]")?.dataset.fold : undefined;
         const { scrollTop } = this.rows;
         const old = this.rows.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement ? document.activeElement : undefined;
+        const onSwatch = old?.type === "color";
         // the categories are in the platform's order; the order of the names is the editor's.
         this.rows.replaceChildren(...(this.byCategory
             ? [...Map.groupBy(properties, property => property.category)].map(([category, ones]) =>
@@ -119,12 +132,12 @@ export class PropertyList {
         this.rows.scrollTop = scrollTop;
         const again = focused === undefined ? undefined : this.rowOf(focused);
         this.description.textContent = again?.dataset.description ?? "";
-        const field = again && this.fieldOf(again);
+        const field = again && ((onSwatch && again.querySelector<HTMLElement>("input[type=\"color\"]")) || this.fieldOf(again));
         field?.focus();
         if (focusedGroup !== undefined) {
             [...this.rows.querySelectorAll<HTMLElement>("[data-fold]")].find(group => group.dataset.fold === focusedGroup)?.querySelector<HTMLElement>(".fold")?.focus();
         }
-        if (field instanceof HTMLInputElement) {
+        if (field instanceof HTMLInputElement && field.type === "text") {
             // where the user is in the same text stays, so that what they type next goes where they put it.
             if (old && old.value === field.value) {
                 field.setSelectionRange(old.selectionStart, old.selectionEnd);
@@ -143,7 +156,11 @@ export class PropertyList {
         row.classList.toggle("changed", !property.isDefault);
         row.dataset.name = property.name;
         row.dataset.description = property.description;
+        const color = property.editor === "color" ? property.value : null;
         if (!canSet) {
+            if (color !== null) {
+                row.append(swatch(color, format(this.strings.colorOf, color)));
+            }
             row.append(el("span", { class: "value", title: property.display ?? property.value ?? undefined }, property.display ?? property.value ?? el("em", {}, this.strings.severalValues)));
             row.tabIndex = 0;
             row.setAttribute("aria-describedby", "property-description");
@@ -165,17 +182,24 @@ export class PropertyList {
             return row;
         }
 
-        const field = this.field(property);
-        field.setAttribute("aria-label", property.name);
-        field.setAttribute("aria-describedby", "property-description");
-        field.addEventListener("change", () => {
+        const set = (value: string): void => {
             if (!renames) {
-                this.set(controls, property.name, field.value);
+                this.set(controls, property.name, value);
             } else {
-                this.rename(controls[0] ?? null, field.value);
+                this.rename(controls[0] ?? null, value);
             }
-        });
-        row.append(field, ...field.querySelectorAll("datalist"));
+        };
+        if (color !== null) {
+            const square = picker(color, format(this.strings.pickColor, property.name, color), () => (this.typing = square), chosen => this.done(square, set, chosen));
+            square.disabled = this.held;
+            square.setAttribute("aria-describedby", "property-description");
+            row.append(square);
+        }
+        const field = this.field(property, set);
+        const input = field instanceof ComboBox ? field.input : field;
+        input.setAttribute("aria-label", property.name);
+        input.setAttribute("aria-describedby", "property-description");
+        row.append(field instanceof ComboBox ? field.element : field);
         if (!renames) {
             this.addReset(row, controls, property);
         }
@@ -191,7 +215,20 @@ export class PropertyList {
         }
     }
 
-    private field(property: FormProperty): HTMLInputElement | HTMLSelectElement {
+    // a list or a picker is closed, with a value to set or not; a field that is no longer the user's, as another control was selected meanwhile, sets nothing.
+    private done(field: HTMLElement, set: (value: string) => void, value: string | undefined): void {
+        if (this.typing !== field) {
+            return;
+        }
+        if (value === undefined) {
+            this.letGo();
+        } else {
+            this.typing = undefined;
+            set(value);
+        }
+    }
+
+    private field(property: FormProperty, set: (value: string) => void): HTMLInputElement | HTMLSelectElement | ComboBox {
         const { choices, editor, value } = property;
         if ((editor === "choice" || editor === "yesNo") && choices.length > 0) {
             const select = el("select", {}, ...choices.map(choice => new Option(choice.label, choice.value)));
@@ -204,20 +241,23 @@ export class PropertyList {
             } else {
                 select.value = value;
             }
+            select.addEventListener("change", () => set(select.value));
             return select;
         }
 
-        const list = `choices-${property.name}`;
-        const input = el("input", {
-            type: "text", spellcheck: "false", inputmode: editor === "number" ? "decimal" : undefined, list: choices.length > 0 ? list : undefined,
-            placeholder: value === null ? this.strings.severalValues : undefined,
+        const text = property.display ?? value ?? "";
+        const combo = choices.length === 0 ? undefined : new ComboBox(choices, value, text, `choices-${property.name}`, format(this.strings.choicesOf, property.name), {
+            began: () => (this.typing = combo!.input),
+            done: chosen => this.done(combo!.input, set, chosen),
         });
-        input.value = property.display ?? value ?? "";
+        const input = combo?.input ?? el("input", { type: "text", spellcheck: "false" });
+        setAttributes(input, { inputmode: editor === "number" ? "decimal" : undefined, placeholder: value === null ? this.strings.severalValues : undefined });
         input.readOnly = this.held;
-        if (choices.length > 0) {
-            const options = el("datalist", { id: list }, ...choices.map(choice => new Option(choice.label, choice.value)));
-            input.append(options);
+        if (combo) {
+            return combo;
         }
+        input.value = text;
+        input.addEventListener("change", () => set(input.value));
         return input;
     }
 
