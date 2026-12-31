@@ -1,0 +1,30 @@
+<Form xmlns="https://rubberduckvba.ca/schemas/2026.1/rdforms" Name="Panels" Caption="Panels" Width="640" Height="432">
+  <Frame Name="fraOptions" Caption="Options" Left="16" Top="16" Width="144" Height="120">
+    <CheckBox Name="chkOne" Caption="One" Left="8" Top="8" Width="96" Height="24" />
+    <CheckBox Name="chkTwo" Caption="Two" Left="8" Top="40" Width="96" Height="24" />
+  </Frame>
+  <CommandButton Name="cmdFree" Caption="Free" Left="16" Top="152" Width="96" Height="32" />
+  <TextBox Name="txtFree" Text="Text" Left="16" Top="200" Width="120" Height="24" />
+  <StackPanel Left="176" Top="16" Width="136" Height="184" Padding="8" Spacing="8">
+    <CommandButton Name="cmdOK" Caption="OK" Width="96" Height="32" />
+    <CommandButton Name="cmdCancel" Caption="Cancel" Width="96" Height="32" />
+    <CommandButton Name="cmdHelp" Caption="Help" Width="96" Height="32" />
+  </StackPanel>
+  <WrapPanel Left="328" Top="16" Width="296" Height="120" Padding="8" Spacing="8">
+    <CommandButton Name="cmdRed" Caption="Red" Width="72" Height="24" />
+    <CommandButton Name="cmdOrange" Caption="Orange" Width="96" Height="24" />
+    <CommandButton Name="cmdBlue" Caption="Blue" Width="72" Height="24" />
+    <CommandButton Name="cmdGreen" Caption="Green" Width="80" Height="24" />
+    <CommandButton Name="cmdYellow" Caption="Yellow" Width="104" Height="24" />
+  </WrapPanel>
+  <GridPanel Name="grdFields" Left="16" Top="240" Width="296" Height="176" Padding="8" RowHeights="*, *" ColumnWidths="96, *">
+    <Label Name="lblName" Caption="Name" Row="0" Column="0" Left="8" Top="8" Width="72" Height="16" />
+    <TextBox Name="txtName" Text="Ada" Row="0" Column="1" Left="8" Top="8" Width="120" Height="24" />
+    <Label Name="lblCity" Caption="City" Row="1" Column="0" Left="8" Top="8" Width="72" Height="16" />
+  </GridPanel>
+  <DockPanel Left="328" Top="152" Width="296" Height="264">
+    <Label Name="lblTitle" Caption="Docked to the top" Dock="Top" Width="120" Height="32" />
+    <ListBox Name="lstPlaces" Dock="Left" Width="88" Height="96" />
+    <CommandButton Name="cmdMiddle" Caption="Middle" Left="120" Top="64" Width="96" Height="32" />
+  </DockPanel>
+</Form>

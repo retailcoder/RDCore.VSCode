@@ -1,0 +1,283 @@
+// A drag into the panels of a form, with the real page and the real editor (support/designer.mjs) over the stand-in: node --test test/
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import { test } from "node:test";
+import { openDesigner } from "./support/designer.mjs";
+import { answer } from "./standin/platform.mjs";
+
+const text = fs.readFileSync(new URL("standin/Panels.xaml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+
+/** The designer on the form with the four panels, and what a user sees and does there. */
+async function open() {
+    const designer = await openDesigner([], { version: 5, text, answer });
+    const { page } = designer;
+    // nothing has a size on this page: the drawing is said to be as large as the form.
+    page.one(".canvas").getBoundingClientRect = () => ({ left: 0, top: 0, right: 640, bottom: 432 });
+    const placeOf = element => [Number.parseFloat(element.style.left), Number.parseFloat(element.style.top)];
+    const shown = selector => (page.one(".drops").hidden ? [] : page.all(selector).filter(element => !element.hidden));
+    return Object.assign(designer, {
+        placeOf,
+        at: key => placeOf(page.box(key)),
+        /** The places drawn for what is dragged, and for the others, in the picture. */
+        outlines(selector) {
+            const [x, y] = placeOf(page.one(".clip"));
+            return shown(selector).map(element => [placeOf(element)[0] + x, placeOf(element)[1] + y]);
+        },
+        into: () => shown(".into").map(placeOf)[0],
+        /** Presses a control at its corner and drags it there, without letting go. */
+        async drag(key, ...points) {
+            const [clientX, clientY] = placeOf(page.box(key));
+            page.press(page.box(key), { clientX, clientY });
+            for (const [x, y] of points) {
+                page.moveTo(x, y);
+            }
+            await designer.settle();
+        },
+        async letGo() {
+            page.release();
+            await designer.settle();
+        },
+        requests: name => designer.asked.filter(({ method }) => method === name),
+        /** The names in a container, in the order of the text. */
+        order: () => [...designer.text.matchAll(/Name="(\w+)"/g)].map(([, name]) => name),
+        said: () => (page.one(".problem").hidden ? null : page.one(".problem").textContent),
+        key: async (key, init) => (page.key(key, init), await designer.settle()),
+    });
+}
+
+const between = (names, first, last) => names.slice(names.indexOf(first), names.indexOf(last) + 1);
+
+test("the container is outlined as the mouse enters it, before the platform answers, and the places show with the answer", async () => {
+    const designer = await open();
+    designer.hold("drop");
+    await designer.drag("cmdFree", [190, 60]);
+    assert.deepEqual([designer.into(), designer.outlines(".landing"), designer.outlines(".making-room")], [[176, 16], [], []]);
+    await designer.release("drop");
+    assert.deepEqual([designer.outlines(".landing"), designer.outlines(".making-room")], [[[184, 64]], [[184, 104], [184, 144]]]);
+    assert.deepEqual(designer.at("cmdFree"), [190, 60]);
+});
+
+test("a container is asked about once in a drag, however often the mouse comes back", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60], [190, 100], [400, 100], [190, 60], [5, 5], [190, 100]);
+    assert.deepEqual(designer.requests("drop").map(({ container, controls }) => [container.panel, controls[0].name]), [[0, "cmdFree"], [1, "cmdFree"]]);
+});
+
+test("letting go puts the control in the slot, and it stays drawn there until the picture shows it", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    designer.hold("show");
+    await designer.letGo();
+    assert.deepEqual(between(designer.order(), "cmdOK", "cmdHelp"), ["cmdOK", "cmdFree", "cmdCancel", "cmdHelp"]);
+    assert.deepEqual([designer.at("cmdFree"), designer.outlines(".landing")], [[184, 64], [[184, 64]]]);
+    await designer.release("show");
+    assert.deepEqual([designer.at("cmdFree"), designer.at("cmdCancel"), designer.outlines(".landing")], [[184, 64], [184, 104], []]);
+    assert.equal(designer.page.box("cmdFree").classList.contains("carried"), false);
+});
+
+test("letting go before the answer waits for it, and Escape gives it up", async () => {
+    for (const isGivenUp of [false, true]) {
+        const designer = await open();
+        designer.hold("drop");
+        await designer.drag("cmdFree", [190, 60]);
+        await designer.letGo();
+        assert.deepEqual([designer.requests("edit").length, designer.at("cmdFree")], [0, [190, 60]]);
+        if (isGivenUp) {
+            await designer.key("Escape");
+            assert.deepEqual(designer.at("cmdFree"), [16, 152]);
+        }
+        await designer.release("drop");
+        assert.equal(designer.text === text, isGivenUp);
+        assert.deepEqual(designer.at("cmdFree"), isGivenUp ? [16, 152] : [184, 64]);
+    }
+});
+
+test("Escape during a drag puts everything back", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    await designer.key("Escape");
+    assert.deepEqual([designer.at("cmdFree"), designer.outlines(".landing"), designer.into()], [[16, 152], [], undefined]);
+    await designer.letGo();
+    assert.equal(designer.text, text);
+});
+
+test("a text that changes ends the drag, and the drop that waited for its answer", async () => {
+    for (const isLetGo of [false, true]) {
+        const designer = await open();
+        designer.hold("drop");
+        await designer.drag("cmdFree", [190, 60]);
+        if (isLetGo) {
+            await designer.letGo();
+        }
+        const typed = text.replace("Caption=\"Free\"", "Caption=\"Typed\"");
+        designer.text = typed;
+        await designer.settle();
+        assert.deepEqual([designer.at("cmdFree"), designer.into()], [[16, 152], undefined]);
+        await designer.release("drop");
+        if (!isLetGo) {
+            await designer.letGo();
+        }
+        assert.equal(designer.text, typed);
+    }
+});
+
+test("a text that changes while the platform makes the drop isn't dropped into: the slot was another text's", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    designer.hold("edit");
+    await designer.letGo();
+    const typed = text.replace("Caption=\"Free\"", "Caption=\"Typed\"");
+    designer.text = typed;
+    await designer.release("edit");
+    assert.deepEqual([designer.text, designer.requests("edit").length], [typed, 1]);
+    assert.match(designer.said(), /changing at the same time/);
+    assert.deepEqual(designer.at("cmdFree"), [16, 152]);
+});
+
+test("a property still on its way to the text doesn't end a drag, and the platform is asked about the text that has it", async () => {
+    const designer = await open();
+    const { page } = designer;
+    page.click(page.box("cmdFree"));
+    await designer.settle();
+    page.fill("Caption", "New");
+    designer.hold("edit");
+    await designer.drag("cmdFree", [190, 60]);
+    assert.equal(designer.requests("drop").length, 0);
+    await designer.release("edit");
+    assert.match(designer.requests("drop")[0].text, /Caption="New"/);
+    assert.deepEqual(designer.outlines(".landing"), [[184, 64]]);
+    await designer.letGo();
+    assert.deepEqual(between(designer.order(), "cmdOK", "cmdCancel"), ["cmdOK", "cmdFree", "cmdCancel"]);
+});
+
+test("a drag that begins while the last drop is on its way waits for its picture", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    designer.hold("show");
+    await designer.letGo();
+    await designer.drag("cmdCancel", [400, 100]);
+    assert.deepEqual(designer.at("cmdCancel"), [184, 64]);
+    await designer.release("show");
+    designer.page.moveTo(400, 101);
+    await designer.settle();
+    assert.equal(designer.requests("drop").at(-1).container.panel, 1);
+    assert.deepEqual(designer.at("cmdCancel"), [400, 101]);
+    await designer.letGo();
+    assert.equal(between(designer.order(), "cmdRed", "cmdYellow").includes("cmdCancel"), true);
+});
+
+test("a container that refuses says why beside the control, and once it is let go", async () => {
+    const designer = await open();
+    const { page } = designer;
+    const line = page.all(".tool").find(tool => tool.dataset.className === "Line");
+    page.press(line);
+    page.moveTo(190, 60);
+    await designer.settle();
+    assert.deepEqual([page.one(".measure").hidden, page.document.body.classList.contains("refusing")], [false, true]);
+    assert.match(page.one(".measure").textContent, /Line/);
+    await designer.letGo();
+    assert.deepEqual([designer.text, page.document.body.classList.contains("refusing"), page.one(".measure").hidden], [text, false, true]);
+    assert.match(designer.said(), /Line/);
+});
+
+test("a tool dragged, or chosen and clicked, puts its control in the slot under the mouse; a double-click puts it last", async () => {
+    for (const how of ["drag", "click", "double-click"]) {
+        const designer = await open();
+        const { page } = designer;
+        const tool = page.all(".tool").find(tool => tool.dataset.className === "CommandButton");
+        if (how === "drag") {
+            page.press(tool);
+            page.moveTo(190, 60);
+        } else if (how === "click") {
+            page.click(tool);
+            page.press(page.one(".surface"), { clientX: 190, clientY: 60 });
+            page.moveTo(191, 60);
+        } else {
+            page.click(page.box("cmdOK"));
+            tool.fire("dblclick");
+        }
+        await designer.settle();
+        if (how !== "double-click") {
+            await designer.letGo();
+        }
+        assert.deepEqual(between(designer.order(), "cmdOK", "cmdRed"), how === "double-click"
+            ? ["cmdOK", "cmdCancel", "cmdHelp", "CommandButton1", "cmdRed"] : ["cmdOK", "CommandButton1", "cmdCancel", "cmdHelp", "cmdRed"], how);
+    }
+});
+
+test("an arrow key steps a control its panel places, and moves one that is free", async () => {
+    const designer = await open();
+    const { page } = designer;
+    page.click(page.box("cmdOK"));
+    await designer.key("ArrowDown");
+    assert.deepEqual(between(designer.order(), "cmdCancel", "cmdHelp"), ["cmdCancel", "cmdOK", "cmdHelp"]);
+    page.click(page.box("cmdFree"));
+    await designer.key("ArrowDown");
+    page.keyUp();
+    await designer.settle();
+    assert.deepEqual(designer.requests("edit").map(({ action }) => action.kind), ["step", "place"]);
+});
+
+test("a key held down steps on once the picture shows the last step", async () => {
+    const designer = await open();
+    designer.page.click(designer.page.box("cmdOK"));
+    designer.hold("show");
+    await designer.key("ArrowDown");
+    await designer.key("ArrowDown", { repeat: true });
+    assert.equal(designer.requests("edit").length, 1);
+    await designer.release("show");
+    await designer.key("ArrowDown", { repeat: true });
+    assert.equal(designer.requests("edit").length, 2);
+});
+
+test("a panel without a name is in the list by its label, takes the mouse on its edges, and Alt+Up selects it", async () => {
+    const designer = await open();
+    const { page } = designer;
+    const list = page.one("#control-list");
+    const label = "(StackPanel: cmdOK, cmdCancel, …)";
+    assert.equal(list.options.map(option => option.textContent.trim()).includes(label), true);
+    page.click(page.box("#0").querySelector(".edge"));
+    assert.equal(list.value, "#0");
+    page.click(page.box("cmdOK"));
+    await designer.key("ArrowUp", { altKey: true });
+    assert.equal(list.value, "#0");
+    await designer.key("ArrowUp", { altKey: true });
+    assert.equal(list.value, "");
+    assert.equal(designer.text, text);
+});
+
+test("a panel selected by its number stays selected as its properties are set, and not once the text changes otherwise", async () => {
+    const designer = await open();
+    const { page } = designer;
+    page.click(page.box("#1").querySelector(".edge"));
+    await designer.settle();
+    page.fill("Spacing", "4");
+    await designer.key("Enter");
+    assert.match(designer.text, /<WrapPanel [^>]*Spacing="4"/);
+    assert.equal(page.one("#control-list").value, "#1");
+    // the first panel goes: the number is another panel's.
+    designer.text = designer.text.replace(/ {2}<StackPanel[\s\S]*?<\/StackPanel>\n/, "");
+    await designer.settle();
+    assert.equal(page.one("#control-list").value, "");
+});
+
+test("a panel's first name is a property of it, as the code has nothing to rename", async () => {
+    const designer = await open();
+    const { page } = designer;
+    page.click(page.box("#0").querySelector(".edge"));
+    await designer.settle();
+    page.fill("Name", "stkButtons");
+    await designer.key("Enter");
+    assert.match(designer.text, /<StackPanel [^>]*Name="stkButtons"/);
+    assert.equal(designer.requests("rename").length, 0);
+    assert.equal(page.one("#control-list").value, "stkButtons");
+});
+
+test("a docked control has the handle of its inner side only", async () => {
+    const { page } = await open();
+    const handles = () => page.all(".handle").filter(handle => !handle.hidden).map(handle => handle.dataset.handle);
+    page.click(page.box("lblTitle"));
+    assert.deepEqual(handles(), ["s"]);
+    page.click(page.box("cmdMiddle"));
+    assert.equal(handles().length, 8);
+});

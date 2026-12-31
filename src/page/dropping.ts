@@ -1,0 +1,274 @@
+// A drag into the containers of a form, on a platform that has panels: draws what drops.ts decides, asks the platform, and sends the action. The boxes
+// that are dragged carry their part of the picture; where they land and where the others go are outlines over it.
+import { type Bounds, type DropResult, type Move, type ToolboxClass, keyOf } from "../designer";
+import { type Answer, type Drag, type Plan, containerKey, planAt, releaseAt, takeable, toAsk } from "./drops";
+import { el } from "./dom";
+import { type Point } from "./layout";
+import { placeText, setBox } from "./editing";
+import type { Page } from "./main";
+
+/** Where the mouse is on the picture, and whether that is out of the drawing, over the toolbox or the properties. */
+export interface Spot extends Point {
+    readonly isOutside: boolean;
+}
+
+/** What the drag shows beside what is dragged: a text, or nothing. */
+export type Say = (at: Bounds, text: string | undefined, isRefused: boolean) => void;
+
+export class Dropping {
+    private drag: Drag | undefined;
+    private spot: Spot | undefined;
+    private readonly answers = new Map<string, Answer | undefined>();
+    // which container each question was about; an answer to an older drag, or to a page before this one, is of none.
+    private readonly questions = new Map<number, string>();
+    private lastQuestion = Date.now();
+    // the user let go before the platform answered: the action waits for its slot.
+    private held = false;
+    // the action is sent: what it does stays drawn until the picture shows it.
+    private settling = false;
+    private carried: HTMLElement[] | undefined;
+
+    private readonly into = el("div", { class: "into" });
+    private readonly cell = el("div", { class: "cell" });
+    // nothing is drawn out of the part of the container that shows.
+    private readonly clip = el("div", { class: "clip" });
+    private corner: Point = { x: 0, y: 0 };
+    private readonly landings: HTMLElement[] = [];
+    // one outline for each of the others, by its control, for as long as the drag lasts: this is what slides once the platform sends a backdrop.
+    private readonly others = new Map<string, HTMLElement>();
+    private readonly element = el("div", { class: "drops", "aria-hidden": "true" }, this.into, this.clip);
+
+    constructor(private readonly page: Page, private readonly grid: () => number, private readonly say: Say) {
+        this.element.hidden = true;
+        this.clip.append(this.cell);
+        page.surface.append(this.element);
+    }
+
+    /** Whether an action waits for the platform's answer, with the mouse up. */
+    get isHeld(): boolean {
+        return this.held;
+    }
+
+    /** Begins a drag of the selected controls, by the one under the mouse. */
+    take(leadKey: string | undefined, from: Point): void {
+        this.clear();
+        const { page } = this;
+        const dragged = takeable(page.selected(), page.controls, page.all);
+        if (dragged.length > 0) {
+            this.begin({ dragged, starts: dragged.map(({ bounds }) => bounds), lead: Math.max(0, dragged.findIndex(({ control }) => keyOf(control) === leadKey)), from });
+        }
+    }
+
+    /** Begins a drag of a new control, whose corner is at the mouse, or which has a box, whose size the user drew or not. */
+    bring(tool: ToolboxClass, from: Point, box: Bounds = { left: from.x, top: from.y, width: tool.width, height: tool.height }, isDrawn = false): void {
+        this.begin({ dragged: [], tool, starts: [box], lead: 0, from, drawn: isDrawn ? { width: box.width, height: box.height } : undefined });
+    }
+
+    private begin(drag: Omit<Drag, "form" | "controls" | "all">): void {
+        this.clear();
+        const { form, controls, all } = this.page;
+        if (form) {
+            this.drag = { ...drag, form, controls, all };
+        }
+    }
+
+    /** The mouse is at a spot. */
+    over(spot: Spot): void {
+        if (!this.drag || this.held || this.settling) {
+            return;
+        }
+        this.spot = spot;
+        const container = spot.isOutside ? undefined : toAsk(this.drag, this.answers, spot);
+        if (container) {
+            const key = containerKey(container);
+            this.answers.set(key, undefined);
+            this.questions.set(++this.lastQuestion, key);
+            const { dragged, tool } = this.drag;
+            this.page.post({
+                type: "drop", id: this.lastQuestion, version: this.page.shownVersion, container: container.control, page: container.selectedPage,
+                controls: dragged.map(({ control }) => control), className: tool?.className ?? null,
+            });
+        }
+        this.draw();
+    }
+
+    /** The platform's answer to a question. */
+    answered(id: number, version: number, result: DropResult): void {
+        const key = this.questions.get(id);
+        if (key === undefined || !this.drag || this.settling) {
+            return;
+        }
+        this.questions.delete(id);
+        this.answers.set(key, { version, result });
+        this.draw();
+        if (this.held) {
+            this.letGo();
+        }
+    }
+
+    /** The user let go. */
+    letGo(): void {
+        const { drag, spot, page } = this;
+        if (!drag || !spot) {
+            this.cancel();
+            return;
+        }
+
+        const release = releaseAt(drag, this.answers, spot, spot.isOutside, this.grid());
+        if (release.kind === "wait") {
+            if (!this.held) {
+                this.held = true;
+                page.hold();
+            }
+            return;
+        }
+        if (release.kind === "send") {
+            this.settling = true;
+            this.into.hidden = this.cell.hidden = true;
+            this.carry(release.landing);
+            this.hush();
+            page.edit(release.action, release.version);
+        } else {
+            this.clear();
+        }
+        this.unhold();
+        if (release.kind === "none" && release.problem) {
+            page.say(release.problem);
+        }
+    }
+
+    /** Puts everything back. */
+    cancel(): void {
+        this.clear();
+        this.unhold();
+    }
+
+    /** The picture has what was sent, or never will. */
+    settled(): void {
+        if (this.settling) {
+            this.clear();
+        }
+    }
+
+    private hush(): void {
+        this.say({ left: 0, top: 0, width: 0, height: 0 }, undefined, false);
+    }
+
+    private unhold(): void {
+        if (this.held) {
+            this.held = false;
+            this.page.release();
+        }
+    }
+
+    private clear(): void {
+        const wasMoving = this.carried !== undefined;
+        this.drag = this.spot = undefined;
+        this.settling = false;
+        this.answers.clear();
+        this.questions.clear();
+        this.carried?.forEach(box => {
+            box.classList.remove("carried");
+            box.style.backgroundImage = "";
+        });
+        this.carried = undefined;
+        this.element.hidden = true;
+        this.hush();
+        this.landings.splice(0).forEach(outline => outline.remove());
+        this.others.forEach(outline => outline.remove());
+        this.others.clear();
+        this.page.surface.classList.remove("placing");
+        document.body.classList.remove("refusing");
+        if (wasMoving) {
+            this.page.place([]);
+        }
+    }
+
+    private draw(): void {
+        const plan = planAt(this.drag!, this.answers, this.spot!, this.spot!.isOutside, this.grid());
+        this.carry(plan.carried);
+        // a box that goes to a slot is lighter, so that the place it covers shows.
+        this.page.surface.classList.toggle("placing", plan.into !== undefined && plan.at === undefined);
+        document.body.classList.toggle("refusing", plan.isRefused);
+        this.showContainer(plan);
+        this.showLandings(plan.into && plan.at && !this.drag!.tool ? [] : plan.place);
+        this.showOthers(plan.moves);
+        const text = plan.problem ?? (plan.at && placeText(plan.at.x, plan.at.y));
+        this.say(plan.carried[this.drag!.lead], text, plan.isRefused);
+    }
+
+    // the dragged boxes at these places, each with its part of the picture; a new control has no box yet.
+    private carry(places: readonly Bounds[]): void {
+        const { page } = this;
+        const { dragged, starts } = this.drag!;
+        if (dragged.length === 0) {
+            return;
+        }
+        if (!this.carried) {
+            this.carried = [];
+            for (const [index, { control }] of dragged.entries()) {
+                const box = page.box(keyOf(control));
+                if (box) {
+                    this.carried.push(box);
+                    box.classList.add("carried");
+                    box.style.backgroundImage = `url("${page.image.src}")`;
+                    box.style.backgroundSize = `${page.image.offsetWidth}px ${page.image.offsetHeight}px`;
+                    box.style.backgroundPosition = `${-starts[index].left}px ${-starts[index].top}px`;
+                }
+            }
+        }
+        page.place(dragged.map(({ control }, index) => ({ control, ...places[index] })));
+    }
+
+    private showContainer({ into, cell, isRefused }: Plan): void {
+        this.element.hidden = into === undefined;
+        this.into.hidden = false;
+        this.cell.hidden = cell === undefined;
+        if (into) {
+            this.corner = { x: into.left, y: into.top };
+            setBox(this.into, into);
+            setBox(this.clip, into);
+            this.into.classList.toggle("refused", isRefused);
+        }
+        if (cell) {
+            this.outline(this.cell, cell);
+        }
+    }
+
+    private showLandings(places: readonly Bounds[]): void {
+        while (this.landings.length < places.length) {
+            this.landings.push(el("div", { class: "landing" }));
+            this.clip.append(this.landings.at(-1)!);
+        }
+        for (const [index, outline] of this.landings.entries()) {
+            outline.hidden = index >= places.length;
+            if (!outline.hidden) {
+                this.outline(outline, places[index]);
+            }
+        }
+    }
+
+    private showOthers(moves: readonly Move[]): void {
+        const going = new Set<string>();
+        for (const { control, ...place } of moves) {
+            const key = keyOf(control);
+            going.add(key);
+            let outline = this.others.get(key);
+            if (!outline) {
+                outline = el("div", { class: "making-room" });
+                this.clip.append(outline);
+                this.others.set(key, outline);
+            }
+            outline.hidden = false;
+            this.outline(outline, place);
+        }
+        for (const [key, outline] of this.others) {
+            outline.hidden = !going.has(key);
+        }
+    }
+
+    // a box of the picture, drawn in the clip.
+    private outline(element: HTMLElement, { left, top, width, height }: Bounds): void {
+        setBox(element, { left: left - this.corner.x, top: top - this.corner.y, width, height });
+    }
+}

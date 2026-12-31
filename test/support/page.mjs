@@ -314,7 +314,7 @@ export function loadPage({ state, onPost, width = 1200 } = {}) {
     const strings = document.createElement("script");
     strings.setAttribute("id", "strings");
     strings.textContent = JSON.stringify(Object.fromEntries(["form", "controls", "control", "page", "properties", "severalControls", "severalValues", "notShown", "drawing",
-        "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "showGrid", "delete", "reset", "keys", "codeKeys", "toolboxWidth", "propertiesWidth", "byCategory", "byName", "events", "oneControl", "goToHandler", "writeHandler", "defaultEvent", "defaultSpoken", "handled",
+        "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "showGrid", "delete", "reset", "keys", "codeKeys", "layoutKeys", "toolboxWidth", "propertiesWidth", "byCategory", "byName", "events", "oneControl", "goToHandler", "writeHandler", "defaultEvent", "defaultSpoken", "handled",
         "fontOf", "changeFont", "colorOf", "pickColor", "choicesOf", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop", "renamingForm"].map(key => [key, key])));
     document.body.append(strings);
 

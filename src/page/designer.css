@@ -143,6 +143,30 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(:is(.property, .
 
 .surface.drawing, .surface.drawing .box { cursor: crosshair; }
 .box.carried { z-index: 2; opacity: .85; }
+/* a panel's empty places are those of what holds it: its box takes the mouse on its edges only. */
+.box.arranger { pointer-events: none; }
+.arranger .edge { position: absolute; pointer-events: auto; }
+.arranger .edge:is(.top, .bottom) { inset-inline: -3px; height: 7px; }
+.arranger .edge:is(.left, .right) { inset-block: -3px; width: 7px; }
+.arranger .top { top: -3px; }
+.arranger .bottom { bottom: -3px; }
+.arranger .left { left: -3px; }
+.arranger .right { right: -3px; }
+.drawing .edge { pointer-events: none; }
+/* a drag into a container: the container, the cell, where the dragged controls land, and where the others go. Outlines only, which take no room and no
+   mouse: nothing they do moves anything else. */
+.drops, .drops > *, .clip > * { position: absolute; pointer-events: none; }
+.drops { z-index: 3; top: 0; left: 0; }
+.clip { overflow: hidden; }
+.into { outline: 2px solid var(--vscode-focusBorder); }
+.into.refused { outline: 2px dashed var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); }
+.clip .cell { outline: 1px dashed var(--vscode-focusBorder); outline-offset: -1px; }
+.landing { border: 2px solid var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 25%, transparent); }
+.making-room { border: 1px dashed var(--vscode-focusBorder); }
+.placing .box.carried { opacity: .5; }
+.placing .handles { visibility: hidden; }
+body.refusing { cursor: not-allowed; }
+.measure.refused { border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-editorHoverWidget-border)); }
 .handles { position: absolute; z-index: 3; pointer-events: none; }
 .handle { position: absolute; width: 8px; height: 8px; margin: -4px; background: var(--vscode-editor-background); border: 1px solid var(--vscode-focusBorder); pointer-events: auto; touch-action: none; }
 .drawing .handle { pointer-events: none; }

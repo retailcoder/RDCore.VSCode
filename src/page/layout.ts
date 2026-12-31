@@ -33,6 +33,18 @@ export function originOf(container: Pick<FormControl, "bounds" | "inside"> | und
     return container ? { x: container.inside?.left ?? container.bounds.left, y: container.inside?.top ?? container.bounds.top } : { x: 0, y: 0 };
 }
 
+/** Where a control counts from in what directly holds it: the corner of its cell, where there are cells. */
+export function originFor(control: Pick<FormControl, "cell">, container: Pick<FormControl, "bounds" | "inside" | "cells"> | undefined): Point {
+    const cell = typeof control.cell === "number" ? container?.cells?.[control.cell] : undefined;
+    return cell ? { x: cell.left, y: cell.top } : originOf(container);
+}
+
+/** Where a control dropped at a point of a container counts from. */
+export function originAt(container: Pick<FormControl, "bounds" | "inside" | "cells"> | undefined, point: Point): Point {
+    const cell = container?.cells?.find(cell => has(cell, point));
+    return cell ? { x: cell.left, y: cell.top } : originOf(container);
+}
+
 /** The dots of the form or of a container: from the origin its controls snap from, in its client area, and not over the holes. */
 export interface GridArea {
     readonly origin: Point;
@@ -44,27 +56,28 @@ export interface GridArea {
  * The areas that have dots: the form, whose bounds are its client area, then each container that shows, in its client area. Where the platform gives
  * none, the container's right and bottom borders are
  * taken to be as thick as the thinner of its left and top ones, the side of a caption or of tabs. A control with pages whose left and top borders are
- * alike may have its tabs under or beside the pages, and has no dots.
+ * alike may have its tabs under or beside the pages, and has no dots. A container with cells has the dots of each cell, from the cell's corner, and one
+ * that places its controls has none.
  */
-export function gridAreas(form: Pick<FormControl, "bounds" | "inside" | "client">, controls: readonly FormControl[]): GridArea[] {
+export function gridAreas(form: Pick<FormControl, "bounds" | "inside" | "client" | "cells">, controls: readonly FormControl[]): GridArea[] {
     const all = byKey(controls);
     const shown = controls.filter(control => control.isShown);
     const borderOf = (container: Pick<FormControl, "bounds" | "inside">) => Math.min(originOf(container).x - container.bounds.left, originOf(container).y - container.bounds.top);
-    const areaOf = (container: Pick<FormControl, "bounds" | "inside" | "client">, border: number, holes: readonly FormControl[]): GridArea => {
+    const areasOf = (container: Pick<FormControl, "bounds" | "inside" | "client" | "cells">, border: number, over: readonly FormControl[]): GridArea[] => {
         const origin = originOf(container);
         const { left, top, width, height } = container.bounds;
-        return {
-            origin,
-            area: container.client ?? { left: origin.x, top: origin.y, width: left + width - border - origin.x, height: top + height - border - origin.y },
-            holes: holes.map(control => control.bounds),
-        };
+        const area = container.client ?? { left: origin.x, top: origin.y, width: left + width - border - origin.x, height: top + height - border - origin.y };
+        const holes = over.map(control => control.bounds);
+        return container.cells?.length
+            ? container.cells.map(cell => ({ origin: { x: cell.left, y: cell.top }, area: common(cell, area), holes }))
+            : [{ origin, area, holes }];
     };
-    const containers = shown.filter(control => control.isContainer
+    const containers = shown.filter(control => control.isContainer && !control.placesControls
         && !(!control.client && control.pages.length > 0 && originOf(control).x - control.bounds.left === originOf(control).y - control.bounds.top));
-    return [areaOf(form, 0, shown), ...containers.map(container => {
+    return [...areasOf(form, 0, shown), ...containers.flatMap(container => {
         // what is in it, and what is drawn over it: not the containers it is in.
         const outer = ancestorsOf(container, all);
-        return areaOf(container, borderOf(container), shown.filter((other, index) => other !== container && !outer.includes(other)
+        return areasOf(container, borderOf(container), shown.filter((other, index) => other !== container && !outer.includes(other)
             && (index > shown.indexOf(container) || ancestorsOf(other, all).includes(container))));
     })].filter(({ area }) => area.width > 0 && area.height > 0);
 }
@@ -159,6 +172,16 @@ export function resized(bounds: Bounds, handle: Handle, by: Point, origin: Point
 /** The box between two points, whichever way it was drawn. */
 export function boxBetween(a: Point, b: Point): Bounds {
     return { left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+}
+
+/** What two boxes have in common, with no width or height when that is nothing. */
+export function common(a: Bounds, b: Bounds): Bounds {
+    const [left, top] = [Math.max(a.left, b.left), Math.max(a.top, b.top)];
+    return {
+        left, top,
+        width: Math.max(0, Math.min(a.left + a.width, b.left + b.width) - left),
+        height: Math.max(0, Math.min(a.top + a.height, b.top + b.height) - top),
+    };
 }
 
 export function has(bounds: Bounds, point: Point): boolean {

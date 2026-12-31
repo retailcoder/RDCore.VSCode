@@ -147,6 +147,17 @@ Les touches sur l'image sont :
 
 Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alignement sur la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
 
+### Les panneaux de disposition
+
+Un `StackPanel`, un `WrapPanel`, un `DockPanel` et un `GridPanel` placent les contrôles qu'ils contiennent. Avec une plateforme qui décrit ses panneaux au concepteur, vous y glissez des contrôles, les en sortez et les déplacez à l'intérieur :
+
+- **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira. Des cadres en tirets montrent où vont les autres contrôles. Dans un panneau très rempli, seule la place est affichée.
+- **Relâcher** y met le contrôle, même quand les cadres ne sont pas encore affichés. Échap remet tout en place, comme le fait un changement du texte du formulaire.
+- **Places libres :** dans une cellule d'un `GridPanel` et au milieu d'un `DockPanel`, le contrôle va où vous le déposez, le long de la grille.
+- **Un conteneur qui ne peut pas recevoir un contrôle** a un cadre rouge, et la raison est à côté du pointeur.
+- **Sélectionner un panneau :** cliquez sur sa bordure, ou appuyez sur Alt+Haut pour sélectionner ce qui contient la sélection. Un panneau sans nom est dans la liste sous sa classe et ses premiers contrôles, comme `(StackPanel: cmdOK, cmdCancel, …)`.
+- **Flèches :** elles déplacent un contrôle que son panneau place vers la place suivante du panneau dans cette direction.
+
 ### Le code d'un formulaire
 
 - **Procédures d'événement :** double-cliquez sur un contrôle ou sur le formulaire, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
@@ -214,6 +225,7 @@ npm run package
 
 - `npm run build` regroupe l'extension dans `dist/`, et `npm run watch` continue de le faire.
 - F5 dans ce dépôt démarre un hôte de développement d'extension sur `samples/hello`, un petit projet pour essayer l'extension.
+- `npm run try-designer` ouvre le concepteur de formulaires dans une fenêtre VS Code distincte, sur un formulaire avec les quatre panneaux de disposition, avec un remplaçant de la plateforme. Vous y essayez les glissements, sans toucher à vos paramètres ni à vos extensions. `npm run try-designer -- --drop 1500` rend le remplaçant lent à dire où un contrôle peut aller.
 - `npm run smoke` démarre le serveur de langage et l'adaptateur de débogage d'une plateforme avec le code de lancement de l'extension elle-même, envoie à chacun sa requête `initialize` et affiche leurs réponses. Il vérifie la complétion et le survol dans l'exemple : un membre de sa classe, un membre de l'objet `Debug` de la bibliothèque standard, une variable et `CStr`. Il exécute ensuite le programme d'exemple jusqu'à un point d'arrêt conditionnel. Il prend `--platform-root <dossier>` (ou `RDCORE_SMOKE_PLATFORM_ROOT`) et `--workspace <dossier>`. Le flux de travail de compilation l'exécute sous Linux avec la dernière version publiée de RDCore.
 - `npm run mcp-check` démarre le serveur MCP de la plateforme avec le code de lancement de l'extension elle-même, sur une copie d'un espace de travail, et vérifie ses réponses sur son entrée et sa sortie standard : `initialize`, la liste des outils, et des appels de `outline`, `find_symbol`, `definition`, `references`, `describe_at`, `get_diagnostics`, `list_fixes`, `preview_fix` et `rename`, dont il vérifie la modification dans la copie. Un appel auquel le serveur répond « encore en cours de chargement » est refait, et aucun appel ne commence une fois 5 minutes écoulées depuis le premier : la vérification échoue alors, en disant que l'espace de travail était encore en cours de chargement. Il prend les mêmes options que `npm run smoke`.
 

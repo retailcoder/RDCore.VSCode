@@ -1,10 +1,12 @@
 // Editing on the page: moves and sizes by mouse and keys, the toolbox, delete. The page moves boxes by itself while the user drags; the platform is
 // asked once, when they let go, and decides what the text becomes.
-import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type Panels, type ToolboxClass, keyOf } from "../designer";
+import { type Bounds, type ControlId, type EditAction, type FormControl, type Move, type Panels, type Side, type ToolboxClass, isPanelId, keyOf } from "../designer";
 import { BarIcons } from "./barIcons";
 import { el, icon, setAttributes } from "./dom";
+import { takeable } from "./drops";
+import { type Spot, Dropping } from "./dropping";
 import { Kept, keep } from "./keep";
-import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originOf, resized, snap, step, touched } from "./layout";
+import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originAt, originFor, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
 
 // how far the mouse goes before a press is a drag.
@@ -20,6 +22,8 @@ interface Drag {
     drop(by: Point, event: PointerEvent): void;
     /** Puts back what the drag showed. */
     end(): void;
+    /** Whether it goes by places that are good for one text only: another text ends it. */
+    readonly isForOneText?: boolean;
 }
 
 export class Editing {
@@ -51,6 +55,7 @@ export class Editing {
     private readonly rubber = el("div", { class: "rubber" });
     private readonly measure = el("div", { class: "measure" });
     private readonly ghost = el("div", { class: "ghost" });
+    readonly dropping: Dropping;
 
     constructor(private readonly page: Page) {
         const { strings, surface } = page;
@@ -76,6 +81,13 @@ export class Editing {
             el("span", { class: "group" }, this.snapButton, this.gridButton));
         this.toolbox = el("aside", { class: "toolbox", id: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
 
+        this.dropping = new Dropping(page, () => this.grid, (at, text, isRefused) => {
+            this.measure.classList.toggle("refused", isRefused);
+            this.measure.hidden = text === undefined;
+            if (text !== undefined) {
+                this.say(at, text);
+            }
+        });
         surface.append(this.handles, this.rubber, this.measure);
         document.body.append(this.ghost);
         for (const element of [this.rubber, this.measure, this.ghost]) {
@@ -95,7 +107,7 @@ export class Editing {
         window.addEventListener("pointerup", event => this.released(event));
         window.addEventListener("pointercancel", () => this.cancel());
         window.addEventListener("keydown", event => {
-            if (event.key === "Escape" && (this.drag || this.armed)) {
+            if (event.key === "Escape" && (this.drag || this.armed || this.dropping.isHeld)) {
                 event.preventDefault();
                 event.stopPropagation();
                 this.cancel();
@@ -126,8 +138,8 @@ export class Editing {
             this.toolbox.remove();
             this.page.toolboxBorder.element.remove();
         }
-        const { keys, codeKeys } = this.page.strings;
-        this.page.surface.setAttribute("aria-description", canEdit ? (canCode ? `${keys} ${codeKeys}` : keys) : "");
+        const { keys, codeKeys, layoutKeys } = this.page.strings;
+        this.page.surface.setAttribute("aria-description", canEdit ? [keys, ...(canCode ? [codeKeys] : []), ...(this.page.canLayOut ? [layoutKeys] : [])].join(" ") : "");
         this.drawHandles();
     }
 
@@ -207,6 +219,11 @@ export class Editing {
         return { x: event.clientX - left, y: event.clientY - top };
     }
 
+    private spotOf(event: PointerEvent): Spot {
+        const { left, top, right, bottom } = this.page.canvas.getBoundingClientRect();
+        return { ...this.pointOf(event), isOutside: event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom };
+    }
+
     private begin(event: PointerEvent, drag: Omit<Drag, "from">): void {
         this.dragging = false;
         this.drag = { ...drag, from: { x: event.clientX, y: event.clientY } };
@@ -219,6 +236,11 @@ export class Editing {
             return;
         }
 
+        if (this.dropping.isHeld) {
+            // the last drop has the platform's answer to wait for, and this press does nothing: not even its click.
+            this.dragging = true;
+            return;
+        }
         this.sendSteps();
         const { page } = this;
         const handle = (event.target as HTMLElement).dataset.handle as Handle | undefined;
@@ -235,7 +257,7 @@ export class Editing {
                     page.choose([key], { focus: true });
                 }
                 this.pressedOn = key;
-                this.begin(event, this.moveDrag(page.all.get(key)!));
+                this.begin(event, page.canLayOut ? this.dropDrag(this.pointOf(event), key) : this.moveDrag(page.all.get(key)!));
             }
         }
     }
@@ -249,6 +271,10 @@ export class Editing {
         const by = { x: event.clientX - drag.from.x, y: event.clientY - drag.from.y };
         if (!this.dragging) {
             if (Math.abs(by.x) < DragDistance && Math.abs(by.y) < DragDistance) {
+                return;
+            }
+            // the last drop is about to move what the mouse is on: the drag begins once the picture shows it.
+            if (drag.isForOneText && this.page.isRearranging) {
                 return;
             }
             this.dragging = true;
@@ -288,9 +314,17 @@ export class Editing {
         return took;
     }
 
+    /** The form's text is another one. A drag that has only been pressed begins on the picture of that text. */
+    textChanged(): void {
+        if ((this.dragging && this.drag?.isForOneText) || this.dropping.isHeld) {
+            this.cancel();
+        }
+    }
+
     private cancel(): void {
         const { drag } = this;
         this.drag = undefined;
+        this.dropping.cancel();
         if (drag && this.dragging) {
             this.finish(drag);
         }
@@ -298,6 +332,7 @@ export class Editing {
 
     private finish(drag: Drag): void {
         drag.end();
+        this.measure.classList.remove("refused");
         this.measure.hidden = true;
         this.page.release();
     }
@@ -307,7 +342,7 @@ export class Editing {
     }
 
     private originFor(control: FormControl): Point {
-        return originOf((control.parent && this.page.all.get(keyOf(control.parent))) || this.page.form);
+        return originFor(control, (control.parent && this.page.all.get(keyOf(control.parent))) || this.page.form);
     }
 
     private moveDrag(lead: FormControl): Omit<Drag, "from"> {
@@ -331,7 +366,7 @@ export class Editing {
                 const at = moves.find(move => front && keyOf(move.control) === keyOf(front.control));
                 if (at) {
                     const origin = this.originFor(front);
-                    this.say(at, `${round(at.left - origin.x)}, ${round(at.top - origin.y)}`);
+                    this.say(at, placeText(at.left - origin.x, at.top - origin.y));
                 }
             },
             drop: by => this.sendMoves(movesBy(by)),
@@ -342,6 +377,30 @@ export class Editing {
                     box.style.backgroundImage = "";
                 }
             },
+        };
+    }
+
+    // on a platform that has panels, the controls go into the container they are dragged to.
+    private dropDrag(from: Point, leadKey: string): Omit<Drag, "from"> {
+        const { dropping, page } = this;
+        const pressed = page.all.get(leadKey)!.bounds;
+        let isTaken = false;
+        return {
+            isForOneText: true,
+            move: (_, event) => {
+                if (!isTaken) {
+                    isTaken = true;
+                    // a new picture since the press may have the control elsewhere: the mouse still holds it by the same spot.
+                    const { left, top } = page.all.get(leadKey)?.bounds ?? pressed;
+                    dropping.take(leadKey, { x: from.x + left - pressed.left, y: from.y + top - pressed.top });
+                }
+                dropping.over(this.spotOf(event));
+            },
+            drop: (_, event) => {
+                dropping.over(this.spotOf(event));
+                dropping.letGo();
+            },
+            end: () => {},
         };
     }
 
@@ -363,12 +422,14 @@ export class Editing {
         };
     }
 
-    // a rectangle drawn on the form selects the controls it touches: those that aren't inside another.
+    // a rectangle drawn on the form selects the controls it touches: those that aren't inside another. One drawn from the empty place of a panel, which
+    // is the form's too, selects those in the panel.
     private selectDrag(from: Point): Omit<Drag, "from"> {
+        const inside = keyOf(containerAt(this.page.controls, from)?.control ?? null);
         const box = (by: Point) => boxBetween(from, { x: from.x + by.x, y: from.y + by.y });
         return {
             move: by => this.showRubber(box(by)),
-            drop: by => this.page.choose(touched(this.page.controls, box(by)).filter(control => !control.parent).map(control => keyOf(control.control)), { focus: true }),
+            drop: by => this.page.choose(touched(this.page.controls, box(by)).filter(control => keyOf(control.parent) === inside).map(control => keyOf(control.control)), { focus: true }),
             end: () => (this.rubber.hidden = true),
         };
     }
@@ -390,16 +451,33 @@ export class Editing {
     }
 
     private toolDrag(tool: ToolboxClass): Omit<Drag, "from"> {
+        const { dropping, page } = this;
+        let isBrought = false;
+        const over = (event: PointerEvent) => {
+            const spot = this.spotOf(event);
+            if (!isBrought) {
+                isBrought = true;
+                dropping.bring(tool, spot);
+            }
+            dropping.over(spot);
+        };
         return {
+            isForOneText: page.canLayOut,
             move: (_, event) => {
                 this.arm(undefined);
+                if (page.canLayOut) {
+                    over(event);
+                }
                 this.ghost.hidden = false;
                 this.ghost.textContent = tool.label;
                 setBox(this.ghost, { left: event.clientX, top: event.clientY, width: tool.width, height: tool.height });
                 this.ghost.classList.toggle("refused", !this.isOnForm(event));
             },
             drop: (_, event) => {
-                if (this.isOnForm(event)) {
+                if (page.canLayOut) {
+                    over(event);
+                    dropping.letGo();
+                } else if (this.isOnForm(event)) {
                     this.add(tool, this.onGrid(this.pointOf(event)), this.pointOf(event));
                 }
             },
@@ -415,13 +493,19 @@ export class Editing {
 
     // a point on the grid of the container it is in; the end of a rectangle is on the grid of the container it began in.
     private onGrid(point: Point, start = point): Point {
-        const origin = originOf(containerAt(this.page.controls, start) ?? this.page.form);
+        const origin = originAt(containerAt(this.page.controls, start) ?? this.page.form, start);
         return { x: snap(point.x, origin.x, this.grid), y: snap(point.y, origin.y, this.grid) };
     }
 
     private add(tool: ToolboxClass, at: Point, inside = at, size?: { width: number; height: number }): void {
         const container = containerAt(this.page.controls, inside);
         this.arm(undefined);
+        if (this.page.canLayOut) {
+            this.dropping.bring(tool, inside, { left: at.x, top: at.y, width: size?.width ?? tool.width, height: size?.height ?? tool.height }, size !== undefined);
+            this.dropping.over({ ...inside, isOutside: false });
+            this.dropping.letGo();
+            return;
+        }
         this.send({
             kind: "add", className: tool.className, container: container?.control ?? null, page: container?.selectedPage ?? null,
             left: at.x, top: at.y, width: size?.width ?? null, height: size?.height ?? null,
@@ -461,13 +545,22 @@ export class Editing {
     }
 
     private key(event: KeyboardEvent): void {
+        if (this.page.canLayOut && event.key === "ArrowUp" && event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+            this.selectHolder();
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
         if (!this.canEdit || event.altKey || event.metaKey) {
             return;
         }
 
         const arrows: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
         const arrow = arrows[event.key];
-        if (arrow) {
+        if (arrow && !event.shiftKey && this.page.selected().at(-1)?.isPlaced) {
+            this.sendSteps();
+            this.stepTo(event.key.slice("Arrow".length).toLowerCase() as Side, event.repeat);
+        } else if (arrow) {
             this.stepBy(arrow, event.shiftKey, event.ctrlKey ? 1 : this.grid);
         } else {
             this.sendSteps();
@@ -487,6 +580,21 @@ export class Editing {
         }
         event.preventDefault();
         event.stopPropagation();
+    }
+
+    /** Selects what holds the selection: its container, or the form. */
+    private selectHolder(): void {
+        const holder = this.page.selected().at(-1)?.parent;
+        this.page.choose(holder ? [keyOf(holder)] : [], { focus: true });
+    }
+
+    // in a container that places its controls, an arrow key asks the platform for the next place that way. A key held down goes on once it is there.
+    private stepTo(direction: Side, isRepeated: boolean): void {
+        const { page } = this;
+        const controls = takeable(page.selected(), page.controls, page.all).map(({ control }) => control);
+        if (controls.length > 0 && !(page.isRearranging && (isRepeated || controls.some(isPanelId)))) {
+            this.send({ kind: "step", controls, direction });
+        }
     }
 
     // an arrow key moves the selection to the next line of the grid, or its right or bottom side with Shift, and by one with Ctrl. A key held down
@@ -551,6 +659,10 @@ export class Editing {
         this.handles.classList.toggle("form", isForm);
         const box = at ?? control?.bounds ?? this.page.formBounds;
         setBox(this.handles, box);
+        const sides = control?.handles ?? [];
+        for (const handle of this.handles.querySelectorAll<HTMLElement>(".handle")) {
+            handle.hidden = sides.length > 0 && !sides.some(side => handle.dataset.handle === HandleOf[side]);
+        }
         // the middle handles of a thin control would cover it.
         this.handles.classList.toggle("flat", box.height < MiddleHandles);
         this.handles.classList.toggle("narrow", box.width < MiddleHandles);
@@ -558,12 +670,20 @@ export class Editing {
     }
 }
 
+// the handle in the middle of each side.
+const HandleOf: Readonly<Record<Side, Handle>> = { left: "w", top: "n", right: "e", bottom: "s" };
+
 function pressed(toggle: HTMLButtonElement): boolean {
     return toggle.getAttribute("aria-pressed") === "true";
 }
 
 function press(toggle: HTMLButtonElement, on: boolean): void {
     toggle.setAttribute("aria-pressed", String(on));
+}
+
+/** What is said of a place while a control is dragged there. */
+export function placeText(left: number, top: number): string {
+    return `${round(left)}, ${round(top)}`;
 }
 
 function round(value: number): number {

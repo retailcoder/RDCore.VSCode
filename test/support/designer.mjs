@@ -38,8 +38,11 @@ const keyOf = ({ name, index }) => (index === null ? name : `${name}(${index})`)
 /** A button of a form's text. */
 export const button = (name, top, more = {}) => ({ name, index: null, parent: null, left: 8, top, width: 80, height: 24, caption: name, ...more });
 
-/** An editor with the designer open on a form of some controls, shown and with nothing selected. */
-export async function openDesigner(controls) {
+/**
+ * An editor with the designer open on a form of some controls, shown and with nothing selected. Another platform may answer, about a text of its own: a
+ * version, and what gives the answer to a request.
+ */
+export async function openDesigner(controls, { version = 3, text, answer: answerOf } = {}) {
     const changed = new Signal();
     const renamedFiles = new Signal();
     const closed = new Signal();
@@ -212,7 +215,7 @@ export async function openDesigner(controls) {
     let refused;
     let givesUp = false;
     const platform = {
-        version: () => 3, onDidChange: never, uriOf: Uri.parse, log() {},
+        version: () => version, onDidChange: never, uriOf: Uri.parse, log() {},
         async request(method, params) {
             const name = method.split("/").at(-1);
             const sent = JSON.parse(JSON.stringify(params));
@@ -220,7 +223,7 @@ export async function openDesigner(controls) {
             let answer;
             let error = refusals.get(name);
             try {
-                answer = error ? undefined : answers[name](sent.text && JSON.parse(sent.text), sent);
+                answer = error ? undefined : answerOf ? answerOf(method, sent) : answers[name](sent.text && JSON.parse(sent.text), sent);
             } catch (thrown) {
                 error = thrown;
             }
@@ -247,7 +250,7 @@ export async function openDesigner(controls) {
         },
     };
 
-    const main = document("/lab/Main.xaml", JSON.stringify({ name: "Main", caption: "Main", controls }));
+    const main = document("/lab/Main.xaml", text ?? JSON.stringify({ name: "Main", caption: "Main", controls }));
     document("/lab/Main.rdform", "");
     const required = createRequire(import.meta.url);
     // the language client needs VS Code whole; the designer takes only the protocol's error codes of it.
@@ -300,6 +303,13 @@ export async function openDesigner(controls) {
     const form = () => JSON.parse([...documents.values()].find(({ uri }) => uri.path.endsWith(".xaml")).text);
     return {
         page, boxes, asked, settle, form,
+        /** The form's text, and the user's own change of it beside the designer. */
+        get text() {
+            return main.text;
+        },
+        set text(value) {
+            setText(main, value);
+        },
         /** VS Code hides the first designer's panel behind another tab. */
         hidePanel: () => (panels[0].visible = false),
         /** The names the platform was asked about and the text didn't have. */

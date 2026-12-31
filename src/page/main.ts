@@ -1,6 +1,6 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type TextPosition, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, keyOf, tabNumber, titleOf } from "../designer";
+import { type ControlId, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type TextPosition, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, isPanelId, keepsPanels, keyOf, tabNumber, titleOf } from "../designer";
 import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
@@ -52,6 +52,12 @@ export class Page {
     readonly editing: Editing;
 
     private canCode = false;
+    /** Whether the platform has panels, which controls are dragged into. */
+    canLayOut = false;
+    /** The version of the text the picture shows. */
+    shownVersion = 0;
+    /** Whether an action that puts controls elsewhere, adds or removes some is on its way, or its picture is. */
+    isRearranging = false;
     /** Whether each control's turn in the order of the Tab key is shown beside it. */
     tabOrder = false;
 
@@ -60,7 +66,7 @@ export class Page {
     private drawnForm: FormItself | undefined;
     // a picture that came during a drag, or while an edit was on its way, waits: it would put the boxes back where they were.
     private holds = 0;
-    private waiting: { version: number; result: ShowResult } | undefined;
+    private waiting: { version: number; panelsFrom: number; result: ShowResult } | undefined;
     // the text's version after the last edit: a picture of the text before it is never shown.
     private newest = 0;
     private lastEdit = Date.now();
@@ -210,7 +216,8 @@ export class Page {
 
     // what VS Code gives the page back when it makes it again.
     private keep(): void {
-        const selection = this.selection.map(key => (this.all.has(key) ? titleOf(this.all.get(key)!) : key));
+        // a panel without a name has a number that may be another's by then.
+        const selection = this.selection.filter(key => !isPanelId(this.all.get(key)?.control)).map(key => (this.all.has(key) ? titleOf(this.all.get(key)!) : key));
         editor.setState({ selection, tabOrder: this.tabOrder });
     }
 
@@ -280,8 +287,8 @@ export class Page {
         this.showWaiting();
     }
 
-    shown(version: number, result: ShowResult): void {
-        this.waiting = { version, result };
+    shown(version: number, panelsFrom: number, result: ShowResult): void {
+        this.waiting = { version, panelsFrom, result };
         this.showWaiting();
     }
 
@@ -290,13 +297,13 @@ export class Page {
         if (waiting && this.holds === 0) {
             this.waiting = undefined;
             if (waiting.version >= this.newest) {
-                this.show(waiting.result);
+                this.show(waiting);
             }
         }
     }
 
-    /** Asks the platform for an edit. What a move changes is shown at once. */
-    edit(action: EditAction): void {
+    /** Asks the platform for an edit, of the text the picture shows unless it is for another version. What a move changes is shown at once. */
+    edit(action: EditAction, version = this.shownVersion): void {
         this.hold();
         this.toSelect = undefined;
         if (action.kind === "place") {
@@ -307,12 +314,18 @@ export class Page {
                 this.form = { ...this.form, bounds: { ...this.form.bounds, width: size.width, height: size.height } };
             }
         }
+        this.isRearranging ||= !keepsPanels(action);
         this.asked.set(++this.lastEdit, this.choices);
-        this.post({ type: "edit", id: this.lastEdit, action });
+        this.post({ type: "edit", id: this.lastEdit, action, version });
     }
 
     // a rename is answered as an edit: what is shown waits for it.
     private rename(control: ControlId | null, newName: string): void {
+        // a panel that has no name isn't in the code: its first name is a property like another.
+        if (isPanelId(control)) {
+            this.edit({ kind: "set", controls: [control!], property: NameProperty, value: newName });
+            return;
+        }
         this.hold();
         this.toSelect = undefined;
         this.asked.set(++this.lastEdit, this.choices);
@@ -329,7 +342,12 @@ export class Page {
     /** Asks the editor's box for the new name of the selected control, or of the form. */
     askName(): void {
         if (this.canCode && this.selection.length <= 1) {
-            this.post({ type: "askName", control: this.selected().at(-1)?.control ?? null });
+            const control = this.selected().at(-1)?.control ?? null;
+            if (isPanelId(control)) {
+                this.properties.goTo(NameProperty);
+            } else {
+                this.post({ type: "askName", control });
+            }
         }
     }
 
@@ -367,6 +385,10 @@ export class Page {
             this.form = this.drawnForm;
             this.place([]);
         }
+        // a refused drop goes back, and one that changed nothing has no new picture to wait for.
+        if (problem || version === this.shownVersion) {
+            this.arranged();
+        }
         if (!problem && id === this.lastEdit && choices === this.choices) {
             this.toSelect = select.map(keyOf);
         }
@@ -376,6 +398,12 @@ export class Page {
         if (problem) {
             this.say(problem);
         }
+    }
+
+    /** The picture has what the last actions did, or never will. */
+    arranged(): void {
+        this.isRearranging = false;
+        this.editing.dropping.settled();
     }
 
     /** Draws the boxes where moves put them, with what is in a container that moves; no move puts each back in its place. */
@@ -406,7 +434,8 @@ export class Page {
         }
     }
 
-    private show(result: ShowResult): void {
+    private show({ version, panelsFrom, result }: NonNullable<Page["waiting"]>): void {
+        this.arranged();
         this.pictureProblem = result.problem;
         this.say(result.problem);
         const take = this.keptErrors.draw();
@@ -428,6 +457,8 @@ export class Page {
             return;
         }
 
+        const keptPanels = this.shownVersion >= panelsFrom;
+        this.shownVersion = version;
         const { png, scale } = result.picture;
         const [width, height] = [result.picture.width / scale, result.picture.height / scale];
         this.image.src = `data:image/png;base64,${png}`;
@@ -442,7 +473,7 @@ export class Page {
         this.all = byKey(this.controls);
         const kept = first
             ? this.selection.map(name => this.controls.find(control => titleOf(control) === name)).filter(control => control !== undefined).map(control => keyOf(control.control))
-            : this.selection.filter(key => this.all.has(key));
+            : this.selection.filter(key => this.all.has(key) && (keptPanels || !isPanelId(this.all.get(key)!.control)));
         this.drawBoxes();
         this.drawGrid();
         this.drawList();
@@ -476,7 +507,7 @@ export class Page {
     }
 
     private nameOf(control: FormControl): string {
-        const name = `${titleOf(control)}, ${control.className}`;
+        const name = isPanelId(control.control) ? titleOf(control) : `${titleOf(control)}, ${control.className}`;
         return control.standIn ? `${name}. ${control.standIn}` : name;
     }
 
@@ -515,7 +546,8 @@ export class Page {
             }
             box.classList.toggle("stand-in", control.standIn !== null);
             setBox(box, control.bounds);
-            box.classList.toggle("thin", Math.min(control.bounds.width, control.bounds.height) < 8);
+            markArranger(box, control.isPanel ?? false);
+            box.classList.toggle("thin", !control.isPanel && Math.min(control.bounds.width, control.bounds.height) < 8);
             if (previous.nextElementSibling !== box) {
                 previous.after(box);
             }
@@ -534,7 +566,8 @@ export class Page {
         };
         const options = [option("", strings.form), ...this.controls.map(control => {
             const depth = ancestorsOf(control, this.all).length;
-            const name = `${"\u00a0\u00a0".repeat(depth)}${titleOf(control)} (${control.className})`;
+            const title = isPanelId(control.control) ? titleOf(control) : `${titleOf(control)} (${control.className})`;
+            const name = `${"\u00a0\u00a0".repeat(depth)}${title}`;
             return option(keyOf(control.control), control.isShown ? name : format(strings.notShown, name));
         })];
         keep(this.controlList, this.selection.length > 1 ? [...options, this.several] : options);
@@ -600,6 +633,18 @@ export class Page {
     }
 }
 
+// a panel's box takes the mouse on its four edges only: its empty places are those of what holds it.
+function markArranger(box: HTMLElement, isArranger: boolean): void {
+    if (box.classList.contains("arranger") !== isArranger) {
+        box.classList.toggle("arranger", isArranger);
+        if (isArranger) {
+            box.append(...["top", "right", "bottom", "left"].map(side => el("div", { class: `edge ${side}` })));
+        } else {
+            box.querySelectorAll(".edge").forEach(edge => edge.remove());
+        }
+    }
+}
+
 const page = new Page();
 
 page.surface.addEventListener("click", event => {
@@ -641,6 +686,7 @@ page.surface.addEventListener("keydown", event => {
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
         case "platform":
+            page.canLayOut = data.canLayOut ?? false;
             page.editing.enable(data.canEdit, data.canCode);
             page.properties.enable(data.canEdit, data.canCode);
             page.enableCode(data.canCode);
@@ -650,12 +696,19 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             page.editing.showToolbox(data.classes);
             break;
         case "shown":
-            page.shown(data.version, data.result);
+            page.shown(data.version, data.panelsFrom ?? 0, data.result);
+            break;
+        case "changed":
+            page.editing.textChanged();
+            break;
+        case "slots":
+            page.editing.dropping.answered(data.id, data.version, data.result);
             break;
         case "edited":
             page.edited(data.id, data.version, data.select, data.problem);
             break;
         case "problem":
+            page.arranged();
             page.say(data.problem);
             break;
         case "handled":
