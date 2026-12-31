@@ -11,6 +11,9 @@ import { picker, showColor, swatch } from "./swatch";
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
 
+/** The name before every other property, in the one list and in its category, as in the VBE and VB6. */
+const nameFirst = (a: FormProperty, b: FormProperty): number => Number(b.name === NameProperty) - Number(a.name === NameProperty);
+
 /** A property's row, which stays on the page for as long as it is the same kind of row: what the platform says of it is put into it. */
 interface Row {
     readonly element: HTMLElement;
@@ -152,10 +155,10 @@ export class PropertyList {
         const list = this.byCategory
             ? [...Map.groupBy(properties, property => property.category)].map(([category, ones]) => {
                 const made = group(category, () => this.folds.group("properties", category, []));
-                keep(made.querySelector(".content")!, ones.map(rowOf));
+                keep(made.querySelector(".content")!, ones.toSorted(nameFirst).map(rowOf));
                 return made;
             })
-            : [...properties].sort(byName).map(rowOf);
+            : properties.toSorted((a, b) => nameFirst(a, b) || byName(a, b)).map(rowOf);
         say(this.problem, problem ?? "");
         keep(this.rows, problem ? [this.problem, ...list] : list);
         this.rows.scrollTop = scrollTop;
@@ -195,7 +198,10 @@ export class PropertyList {
 
     private row(controls: readonly ControlId[], first: FormProperty, kind: ReturnType<PropertyList["kindOf"]>): Row {
         const { name } = first;
-        const element = el("div", { class: "property" }, el("span", { class: "name", title: name }, name));
+        // the name is shown as "(Name)", as in the VBE and VB6; the parentheses are for the eye, and it is still Name to a screen reader and to everything else.
+        const isName = name === NameProperty;
+        const shown = isName ? [el("span", { "aria-hidden": "true" }, "("), name, el("span", { "aria-hidden": "true" }, ")")] : [name];
+        const element = el("div", { class: "property" }, el("span", { class: "name", title: isName ? `(${name})` : name }, ...shown));
         element.dataset.name = name;
         const mark = (property: FormProperty): void => {
             element.classList.toggle("changed", !property.isDefault);

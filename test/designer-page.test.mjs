@@ -31,6 +31,20 @@ function open({ canCode = true, state } = {}) {
 const last = (page, type) => page.posted.filter(message => message.type === type).at(-1);
 const inList = (page, name) => page.document.activeElement === page.field(name);
 
+test("the name is shown as (Name), first in the list of names and first in its category, and is still Name to the platform", () => {
+    const page = open();
+    // as a platform may give them: another property before the name, in its category, and one that comes before it by its letters.
+    const given = { ...properties("cmdOK") };
+    given.result = { properties: [property("Caption", "OK"), property("Name", "cmdOK"), property("Accelerator", "")], problem: null };
+    page.send(given);
+    const labels = () => page.all(".property").map(row => row.children[0].textContent);
+
+    assert.deepEqual(labels(), ["(Name)", "Caption", "Accelerator"]);
+    page.click(page.all("#tab-name")[0]);
+    assert.deepEqual(labels(), ["(Name)", "Accelerator", "Caption"]);
+    assert.equal(page.field("Name").getAttribute("aria-label"), "Name");
+});
+
 test("an edit answered after the user chose another control leaves them there, with what they type", () => {
     const page = open();
     page.field("Top").focus();
