@@ -144,7 +144,7 @@ Les touches sur l'image sont :
 | Suppr | Supprime la sélection |
 | Échap | Abandonne un glissement, ou va à la liste des contrôles |
 
-Décochez **Aligner sur la grille** pour désactiver la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
+Décochez **Aligner sur la grille** pour déplacer et redimensionner sans alignement sur la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
 
 ### Le code d'un formulaire
 

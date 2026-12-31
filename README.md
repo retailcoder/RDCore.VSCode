@@ -144,7 +144,7 @@ The keys on the picture are:
 | Delete | Deletes the selection |
 | Esc | Gives up a drag, or goes to the list of controls |
 
-Clear **Snap to grid** to turn the grid off. With a platform of v0.7.2-alpha, rename a control in the code.
+Clear **Snap to grid** to move and resize without snapping to the grid. With a platform of v0.7.2-alpha, rename a control in the code.
 
 ### The code of a form
 
