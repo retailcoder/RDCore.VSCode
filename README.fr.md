@@ -154,7 +154,7 @@ Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alig
 - **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations. Le formulaire se renomme de la même façon, et ses deux fichiers avec lui.
 - **Police :** le bouton à côté d'une police ouvre une boîte de dialogue avec son nom, sa taille et ses styles.
 - **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche, à côté de chaque contrôle où la touche Tab s'arrête, son rang.
-- **Nouveau formulaire :** **RDCore: Nouveau formulaire…** est dans la palette de commandes, le menu **New File…** et le menu contextuel d'un dossier dans l'explorateur ; le bouton **+** en haut d’un concepteur crée un formulaire dans le dossier du formulaire ouvert. La commande demande un nom, crée le `.rdform` et le `.xaml` ensemble, si bien qu'une seule annulation retire les deux, et ouvre le concepteur.
+- **Nouveau formulaire :** **RDCore: Nouveau formulaire…** est dans la palette de commandes, le menu **New File…** et le menu contextuel d'un dossier dans l'explorateur; le bouton **+** en haut d'un concepteur crée un formulaire dans le dossier du formulaire ouvert. La commande demande un nom, crée le `.rdform` et le `.xaml` ensemble, si bien qu'une seule annulation retire les deux, et ouvre le concepteur.
 
 ## Déboguer
 
