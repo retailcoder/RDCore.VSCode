@@ -23,12 +23,21 @@ export function picker(value: string, name: string, began: () => void, done: (co
     const input = el("input", { type: "color", class: color ? "swatch" : "swatch unknown", "aria-label": name, title: name });
     input.value = from;
     input.addEventListener("click", began);
-    // the browser says "input" at each move in the picker, and "change" once, when it closes.
+    const finish = (): void => {
+        const chosen = input.value;
+        const isNew = chosen !== from;
+        from = chosen;
+        done(isNew ? chosen.toUpperCase() : undefined);
+    };
+    // the browser says "input" at each move in the picker, and "change" once, when it closes; a click elsewhere on the page takes the keyboard first.
     input.addEventListener("change", event => {
         event.stopPropagation();
-        const chosen = input.value;
-        done(chosen === from ? undefined : chosen.toUpperCase());
-        from = chosen;
+        finish();
+    });
+    input.addEventListener("blur", () => {
+        if (document.activeElement !== input) {
+            finish();
+        }
     });
     return input;
 }

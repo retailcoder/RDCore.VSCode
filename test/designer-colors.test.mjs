@@ -46,7 +46,7 @@ test("the list opened over a color has every color, and the one it has now is th
         assert.equal(options(page), null);
         act(page);
         assert.deepEqual([options(page), active(page), entry(page).getAttribute("aria-expanded")], [Names, "WindowText", "true"], way);
-        assert.equal(page.document.activeElement, entry(page), way);
+        assert.ok(page.document.activeElement === entry(page), way);
         assert.deepEqual(sets(page), [], way);
     }
 });
@@ -123,12 +123,12 @@ test("an answer that comes while the list is open leaves it and what is typed, a
     const field = entry(page);
     answer(page, "MenuText");
     await settle();
-    assert.equal(entry(page), field);
+    assert.ok(entry(page) === field);
     assert.deepEqual([field.value, options(page)], ["high", ["Highlight", "HighlightText"]]);
     page.key("Escape");
     await settle();
     assert.deepEqual([entry(page).value, options(page)], ["MenuText", null]);
-    assert.equal(page.document.activeElement, entry(page));
+    assert.ok(page.document.activeElement === entry(page));
 });
 
 test("another control selected while the list is open has its own list, and nothing is set", () => {
@@ -180,7 +180,7 @@ test("a use of the picker sets its last color once, and none when the color is t
     // an answer during the picking doesn't take the picker away.
     answer(page, "#F0F0F0");
     await settle();
-    assert.equal(swatch(page), square);
+    assert.ok(swatch(page) === square);
     page.pick(square, "#a0b0c0");
     assert.deepEqual(sets(page), []);
     square.fire("change");
@@ -194,13 +194,25 @@ test("a use of the picker sets its last color once, and none when the color is t
     assert.deepEqual(sets(same), []);
 });
 
+test("a click elsewhere on the page closes the picker and sets its color, once, and a window that loses the keyboard sets nothing", () => {
+    const page = open("#F0F0F0");
+    const square = swatch(page);
+    page.click(square);
+    page.pick(square, "#a0b0c0");
+    page.leaveWindow();
+    assert.deepEqual(sets(page), []);
+    page.box("txtName").focus();
+    square.fire("change");
+    assert.deepEqual(sets(page), ["#A0B0C0"]);
+});
+
 test("the keyboard stays on the swatch when its new color comes", () => {
     const page = open("#F0F0F0");
     page.click(swatch(page));
     page.pick(swatch(page), "#a0b0c0");
     swatch(page).fire("change");
     answer(page, "#A0B0C0");
-    assert.equal(page.document.activeElement, swatch(page));
+    assert.ok(page.document.activeElement === swatch(page));
     assert.equal(swatch(page).value, "#a0b0c0");
 });
 

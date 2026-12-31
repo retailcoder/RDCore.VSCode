@@ -231,6 +231,9 @@ class Input extends Element {
         this.dirty = false;
         this.selectionStart = this.selectionEnd = this.current.length;
     }
+    get type() {
+        return this.attributes.get("type") ?? "text";
+    }
     get checked() {
         return this.isChecked ?? this.attributes.has("checked");
     }
