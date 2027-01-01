@@ -34,7 +34,7 @@ const enter = (property, value) => async ({ page, settle }) => {
 const actions = {
     "taps of an arrow key": async designer => {
         for (let at = 0; at < 3; at++) {
-            await tap(designer);
+            await tap(designer, "ArrowDown");
         }
     },
     "a drag": designer => drag(designer.current, ...designer.spots.shift())(designer),
