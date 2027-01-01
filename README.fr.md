@@ -134,7 +134,7 @@ RDCore v0.8.0-alpha ou une version ultérieure ajoute une icône pour chaque con
 - **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
-- **Agir avant que l'image soit redessinée :** vous n'avez pas à l'attendre. Ce que vous faites s'applique dans l'ordre : un glissement dès que l'image du dernier texte est là, et une valeur entrée ensuite, après lui. Les touches fléchées déplacent le contrôle aussitôt, et les pas en attente forment une seule modification du texte. D'ici là, Ctrl+Z annule votre dernier geste, et Échap renonce à tous.
+- **Agir avant que l'image soit redessinée :** vous n'avez pas à l'attendre. Ce que vous faites s'applique dans l'ordre : un glissement dès que l'image du dernier texte est là, et une valeur entrée ensuite, après lui. Hors d'un panneau qui place ses contrôles, les touches fléchées déplacent le contrôle aussitôt, et les pas en attente forment une seule modification du texte. Tant qu'un geste est en attente, Ctrl+Z annule le dernier en attente, et Échap renonce à tous.
 
 Les touches sur l'image sont :
 
@@ -153,11 +153,11 @@ Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alig
 
 Un `StackPanel`, un `WrapPanel`, un `DockPanel` et un `GridPanel` placent les contrôles qu'ils contiennent. Avec une plateforme qui décrit ses panneaux au concepteur, vous y glissez des contrôles, les en sortez et les déplacez à l'intérieur :
 
-- **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira, et les autres contrôles lui font de la place. Quand la plateforme n'a pas d'image du panneau pour cela, des cadres en tirets montrent où ils vont. Dans un panneau très rempli, seule la place est affichée.
-- **Relâcher** y met le contrôle, même quand les cadres ne sont pas encore affichés. Échap remet tout en place.
+- **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira, et vous voyez où les autres contrôles vont pour lui faire de la place : ils s'y déplacent, ou des contours en tirets montrent leurs nouvelles places. Dans un panneau très rempli, seule la place est affichée.
+- **Relâcher** y met le contrôle, même quand la plateforme n'a pas encore dit où il va. Échap remet tout en place.
 - **Nouveaux contrôles :** glissez un outil dans un panneau, ou cliquez sur l'outil puis sur le panneau, et le contrôle va dedans. Dessinez le contrôle par-dessus un panneau, et il se place au-dessus, dans ce qui contient le panneau, à l'endroit et de la taille que vous avez dessinés. Glissez-le pour le mettre dans le panneau.
 - **Places libres :** dans une cellule d'un `GridPanel` et au milieu d'un `DockPanel`, le contrôle va où vous le déposez, le long de la grille.
-- **Un conteneur qui ne peut pas recevoir un contrôle** a un cadre rouge, et la raison est à côté du pointeur.
+- **Un conteneur qui ne peut pas recevoir un contrôle** a un contour rouge, et la raison s'affiche sous ce que vous glissez.
 - **Sélectionner un panneau :** cliquez sur sa bordure, ou appuyez sur Alt+Haut pour sélectionner ce qui contient la sélection. Un panneau sans nom est dans la liste sous sa classe et ses premiers contrôles, comme `(StackPanel: cmdOK, cmdCancel, …)`.
 - **Flèches :** elles déplacent un contrôle que son panneau place vers la place suivante du panneau dans cette direction.
 

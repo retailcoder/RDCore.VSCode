@@ -134,7 +134,7 @@ RDCore v0.8.0-alpha or later adds an icon for each control in the toolbox, and w
 - **Groups:** the groups of the toolbox and of the properties fold. The folded groups, the widths of the panels and the tab stay as you left them.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
 - **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
-- **Acting before the picture is redrawn:** you don't have to wait for it. What you do is done in order: a drag is done once the picture of the latest text is there, and so is a value you set after it. The arrow keys move the control at once, and the steps that wait are one change of the text. Until it is done, Ctrl+Z takes back the last thing you did, and Esc gives up all of it.
+- **Acting before the picture is redrawn:** you don't have to wait for it. What you do is done in order: a drag is done once the picture of the latest text is there, and so is a value you set after it. Outside a panel that places its controls, the arrow keys move the control at once, and the steps that wait are one change of the text. While something waits, Ctrl+Z takes back the last thing that waits, and Esc gives up all of it.
 
 The keys on the picture are:
 
@@ -153,11 +153,11 @@ Turn **Snap to grid** off to move and resize without snapping to the grid. With 
 
 A `StackPanel`, a `WrapPanel`, a `DockPanel` and a `GridPanel` place the controls in them. With a platform that describes its panels to the designer, you drag controls into them, out of them and within them:
 
-- **While you drag:** the container under the pointer is outlined, with the place the control lands in, and the other controls make room for it. When the platform has no picture of the panel for that, dashed outlines show where they go. In a very full panel, only the place is shown.
-- **Letting go** puts the control there, even when the outlines haven't come yet. Esc puts everything back.
+- **While you drag:** the container under the pointer is outlined, with the place the control lands in, and you see where the other controls go to make room: they move there, or dashed outlines show their new places. In a very full panel, only the place is shown.
+- **Letting go** puts the control there, even when the platform hasn't said yet where it goes. Esc puts everything back.
 - **New controls:** drag a tool into a panel, or click the tool and then the panel, and the control goes in it. Draw the control over a panel, and it goes on top, in what holds the panel, where and as large as you drew it. Drag it to put it in the panel.
 - **Free places:** in a cell of a `GridPanel` and in the middle of a `DockPanel`, the control goes where you drop it, along the grid.
-- **A container that can't hold a control** has a red outline, and the reason is beside the pointer.
+- **A container that can't hold a control** has a red outline, and the reason is shown under what you drag.
 - **Selecting a panel:** click its border, or press Alt+Up to select what holds the selection. A panel without a name is in the list by its class and its first controls, such as `(StackPanel: cmdOK, cmdCancel, …)`.
 - **Arrow keys:** they move a control that its panel places to the panel's next place that way.
 
