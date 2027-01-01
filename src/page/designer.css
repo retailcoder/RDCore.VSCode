@@ -105,17 +105,41 @@ select, input { min-height: var(--control-height); color: var(--vscode-input-for
 .reset, .more { min-width: var(--control-height); min-height: var(--control-height); padding: 0 4px; background: none; border: 0; cursor: pointer; }
 .more { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, var(--vscode-dropdown-border, transparent)); border-radius: 2px; }
 .more:hover { background: var(--vscode-button-secondaryHoverBackground); }
-dialog.font { min-width: 260px; max-width: 90vw; padding: 12px 16px; color: var(--vscode-editorWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, var(--vscode-focusBorder))); }
-dialog.font::backdrop { background: rgb(0 0 0 / 40%); }
-dialog.font form { display: flex; flex-direction: column; gap: 6px; }
-dialog.font h2 { margin: 0 0 4px; font-size: inherit; }
+dialog:is(.font, .items) { min-width: 260px; max-width: 90vw; padding: 12px 16px; color: var(--vscode-editorWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, var(--vscode-focusBorder))); }
+dialog:is(.font, .items)::backdrop { background: rgb(0 0 0 / 40%); }
+dialog:is(.font, .items) form { display: flex; flex-direction: column; gap: 6px; }
+dialog:is(.font, .items) h2 { margin: 0 0 4px; font-size: inherit; }
 dialog.font label { display: flex; align-items: center; gap: 6px; }
 dialog.font .row span { flex: 0 0 40%; }
 dialog.font .row input { flex: 1; min-width: 0; }
 .sample { min-height: 3em; padding: 6px; overflow: hidden; text-align: center; white-space: nowrap; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, transparent)); }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .buttons button { padding: 3px 14px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
-.buttons button[type="submit"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.buttons button:is([type="submit"], .primary) { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+
+/* the table of a list's items: it scrolls under its headers, with the buttons of a row beside it. */
+dialog.items { width: min(680px, 92vw); max-height: 90vh; }
+dialog.items h2 { margin: 0 0 8px; font-size: inherit; }
+dialog.items p { margin: 6px 0; }
+dialog.items .commands { margin-bottom: 6px; }
+/* a field gone to is scrolled clear of the headers, which stay over the rows: their line, their padding and their border. */
+dialog.items .scroll { scroll-padding-top: calc(1lh + 7px); max-height: min(24em, 55vh); overflow: auto; border: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+dialog.items table { width: 100%; border-spacing: 0; table-layout: fixed; }
+dialog.items :is(th, td) { padding: 0; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); border-inline-end: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); }
+dialog.items thead th { position: sticky; top: 0; z-index: 1; padding: 3px 6px; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; background: var(--vscode-sideBarSectionHeader-background, var(--vscode-editorWidget-background, var(--vscode-editor-background))); }
+dialog.items thead th:first-child { width: 3.5em; text-align: center; }
+dialog.items tbody th { font-weight: normal; }
+dialog.items tbody tr:focus-within th { color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground)); background: var(--vscode-list-activeSelectionBackground); }
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) dialog.items tbody tr:focus-within th { outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-contrastBorder)); outline-offset: -1px; }
+dialog.items td input { display: block; width: 100%; padding-inline: 4px; border-color: transparent; }
+dialog.items td input:focus-visible { border-color: var(--vscode-focusBorder); }
+/* a dialog's commands: icons, as the designer's bar has them. */
+.commands { display: flex; flex-wrap: wrap; gap: 4px; }
+.commands button { display: flex; align-items: center; justify-content: center; width: var(--control-height); height: var(--control-height); padding: 0; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 2px; cursor: pointer; }
+.commands button:hover:enabled { background: var(--vscode-button-secondaryHoverBackground); }
+.commands .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
+dialog.items button:disabled { opacity: .5; cursor: default; }
+.refusal { padding: 6px 8px; color: var(--vscode-inputValidation-errorForeground, inherit); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-contrastBorder, transparent)); }
 
 .toolbox { flex: none; overflow: hidden auto; border-inline-end: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); background: var(--vscode-sideBar-background); }
 .toolbox h2 { margin: 8px; overflow: hidden; font-size: inherit; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,7 @@
 // The list of the selection's properties, by category or by name, with the description of the one that has the focus. On a platform that edits, each value has
 // its editor; what the value may be is the platform's to say.
-import { type ControlId, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, NameProperty, keyOf } from "../designer";
+import { type ControlId, type DesignerItems, type FormFont, type FormProperty, type PageStrings, type PropertiesResult, NameProperty, keyOf } from "../designer";
+import { canShowTable } from "../designerItems";
 import { ComboBox } from "./comboBox";
 import { byName, el, format, setAttributes } from "./dom";
 import type { Folds } from "./folds";
@@ -10,6 +11,12 @@ import { picker, showColor, swatch } from "./swatch";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
 type Rename = (control: ControlId | null, newName: string) => void;
+
+/** Opens the dialog of a collection's items; resolves when it is closed. */
+type EditItems = (controls: readonly ControlId[], property: string, was: DesignerItems) => Promise<void>;
+
+// the editors the list knows: a value of another, which a later platform names, can't be changed here.
+const Editors: ReadonlySet<string> = new Set(["text", "number", "yesNo", "choice", "color", "font", "items"]);
 
 /** The name before every other property, in the one list and in its category, as in the VBE and VB6. */
 const nameFirst = (a: FormProperty, b: FormProperty): number => Number(b.name === NameProperty) - Number(a.name === NameProperty);
@@ -38,7 +45,8 @@ export class PropertyList {
     private readonly groups = new Kept<HTMLElement>();
     private readonly problem = el("p", { role: "status" });
 
-    constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename, private readonly folds: Folds) {
+    constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename, private readonly folds: Folds,
+        private readonly editItems: EditItems) {
         this.rows.addEventListener("focusin", event => this.describe(event.target));
         this.rows.addEventListener("click", event => this.describe(event.target));
         this.rows.addEventListener("input", event => (this.typing = event.target as HTMLElement));
@@ -184,14 +192,17 @@ export class PropertyList {
     }
 
     // rows of one kind are made of the same elements, and differ only in what these say.
-    private kindOf(controls: readonly ControlId[], property: FormProperty): "rename" | "read" | "font" | "text" | "select" | "combo" {
+    private kindOf(controls: readonly ControlId[], property: FormProperty): "rename" | "read" | "font" | "items" | "text" | "select" | "combo" {
         if (this.canCode && controls.length <= 1 && property.name === NameProperty) {
             return "rename";
         }
         const { choices, editor } = property;
         // a font is changed by its dialog, on a platform that edits one.
-        if (!this.canEdit || property.isReadOnly || editor === "none" || (editor === "font" && !this.canCode)) {
+        if (!this.canEdit || property.isReadOnly || !Editors.has(editor) || (editor === "font" && !this.canCode)) {
             return "read";
+        }
+        if (editor === "items") {
+            return property.items && canShowTable(property.items) ? "items" : "read";
         }
         return editor === "font" ? "font" : choices.length === 0 ? "text" : editor === "choice" || editor === "yesNo" ? "select" : "combo";
     }
@@ -270,6 +281,31 @@ export class PropertyList {
                     mark(property);
                     showValue(property);
                     font = property.font ?? null;
+                    showReset(property);
+                },
+            };
+        }
+
+        if (kind === "items") {
+            let items: DesignerItems;
+            const label = format(this.strings.editItems, name);
+            const more = el("button", { type: "button", class: "more", "aria-label": label, "aria-describedby": "property-description", title: label }, "…");
+            more.addEventListener("click", async () => {
+                await this.editItems(controls, name, items);
+                // the keyboard goes back to the button, or to the one that took its row's place meanwhile.
+                if (this.rows.contains(more)) {
+                    more.focus();
+                } else {
+                    this.goTo(name);
+                }
+            });
+            element.append(valueText, more);
+            return {
+                element,
+                update: property => {
+                    mark(property);
+                    showValue(property);
+                    items = property.items!;
                     showReset(property);
                 },
             };

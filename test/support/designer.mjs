@@ -158,7 +158,21 @@ export async function openDesigner(controls) {
                 name, category: "Misc", description: "", value: all.every(one => one[key] === all[0][key]) ? String(all[0][key]) : null, isDefault: true, editor: "text",
                 choices: [], isReadOnly: false,
             });
-            return { properties: [property("Name", "name"), property("Caption", "caption"), property("Top", "top")], problem: null };
+            const properties = [property("Name", "name"), property("Caption", "caption"), property("Top", "top")];
+            // a control of the form that has items answers them as a table, as the platform's: numbered by their place in the document.
+            if (controls.length > 0 && all.every(one => one.items)) {
+                const same = all.every(one => JSON.stringify(one.items) === JSON.stringify(all[0].items));
+                const column = (name, value) => ({ name, category: "", description: "", value, isDefault: true, editor: "text", choices: [], isReadOnly: false });
+                properties.push({
+                    ...column("Items", same ? "" : null), editor: "items", display: same ? `${all[0].items.length} items` : null, isReadOnly: !same, isDefault: false,
+                    items: same ? {
+                        columns: [column("Text", ""), column("Value", null), column("Name", null), column("Tag", null)],
+                        rows: all[0].items.map((values, from) => ({ from, level: 0, values: { Text: "", Value: null, Name: null, Tag: null, ...values } })),
+                        maxLevel: 0, note: null,
+                    } : null,
+                });
+            }
+            return { properties, problem: null };
         },
         events(form, { control }) {
             if (control) {
@@ -179,6 +193,15 @@ export async function openDesigner(controls) {
                     Object.assign(moved, { left: left - parent.left, top: top - parent.top, width, height });
                 }
                 select = action.moves.map(move => move.control);
+            } else if (action.kind === "set" && action.items) {
+                const names = action.items.map(item => item.values.Name?.toLowerCase()).filter(Boolean);
+                if (new Set(names).size < names.length) {
+                    return { edits: [], select: [], problem: "Two items have the same name." };
+                }
+                for (const one of action.controls.map(control => find(form, control))) {
+                    one.items = action.items.map(({ from, values }) => ({ ...(from === null ? {} : one.items[from]), ...values }));
+                }
+                select = action.controls;
             } else if (action.kind === "set") {
                 for (const one of action.controls.length ? action.controls.map(control => find(form, control)) : [form]) {
                     one[action.property.toLowerCase()] = action.value;
@@ -296,19 +319,19 @@ export async function openDesigner(controls) {
         };
         panels.push(panel);
         provider.resolveCustomTextEditor(document, panel);
-        const load = kept => {
+        const load = (kept, focused) => {
             early.length = 0;
             let ready = false;
-            const made = loadPage({ state: kept, onPost: message => (ready ? received.fire(message) : early.push(message)) });
+            const made = loadPage({ state: kept, focused, onPost: message => (ready ? received.fire(message) : early.push(message)) });
             ready = true;
             page = made;
             early.forEach(message => received.fire(message));
             return made;
         };
-        return { page: load(state), load };
+        return { page: load(state), load, latest: () => page };
     }
 
-    const { page, load } = openPage();
+    const { page, load, latest } = openPage();
     await settle();
     const texts = [];
     const form = () => JSON.parse([...documents.values()].find(({ uri }) => uri.path.endsWith(".xaml")).text);
@@ -381,10 +404,22 @@ export async function openDesigner(controls) {
             setText(main, texts[text]);
             await settle();
         },
+        /** VS Code restores a designer in a window loaded again, with the state its page kept. */
+        restore(state) {
+            const restored = openPage(state);
+            return {
+                async makeAgain() {
+                    const made = restored.load(restored.page.state);
+                    await settle();
+                    return made;
+                },
+            };
+        },
         openAnother: path => openPage(undefined, path && documents.get(`file://${path}`)).page,
-        /** VS Code makes the page again after it hid it, with the state it kept. */
-        async makeAgain() {
-            const made = load(page.state);
+        /** VS Code makes the page again after it hid it, with the state it kept, and with the keyboard unless the user is elsewhere. */
+        async makeAgain({ focused = true } = {}) {
+            // the state of the page that was there last, which may itself be one made again.
+            const made = load(latest().state, focused);
             await settle();
             return made;
         },

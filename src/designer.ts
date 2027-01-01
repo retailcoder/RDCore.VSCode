@@ -128,11 +128,31 @@ export interface FormProperty {
     /** The value as a person reads it, such as a font's; a platform gives none for a value that reads well as it is. */
     readonly display?: string | null;
     readonly isDefault: boolean;
-    readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "none";
+    /** A later platform may name one that isn't here. */
+    readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "items" | "none" | (string & {});
     readonly choices: readonly PropertyChoice[];
     readonly isReadOnly: boolean;
     /** The font of a font property, on a platform that edits it: nothing when the controls differ. */
     readonly font?: FormFont | null;
+    /** The items of a collection, on a platform that edits them: nothing when the controls differ. */
+    readonly items?: DesignerItems | null;
+}
+
+/** The items of a collection as a table: the columns, each as a property, and a row for each item. */
+export interface DesignerItems {
+    readonly columns: readonly FormProperty[];
+    readonly rows: readonly DesignerItem[];
+    /** The highest level of an item: 0 where no item is under another. */
+    readonly maxLevel: number;
+    readonly note: string | null;
+}
+
+export interface DesignerItem {
+    /** The item's number in the document, by which the platform keeps what no column shows; null for a new one. */
+    readonly from: number | null;
+    readonly level: number;
+    /** By the name of the column. Null is a value the item isn't given; one left out of an action stays as the document has it. */
+    readonly values: Readonly<Record<string, string | null>>;
 }
 
 export interface PropertiesResult {
@@ -161,8 +181,8 @@ export type EditAction =
         readonly left: number; readonly top: number; readonly width: number | null; readonly height: number | null;
     }
     | { readonly kind: "delete"; readonly controls: readonly ControlId[] }
-    // a font is set whole, with no value; with neither, the property goes back to its default.
-    | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null; readonly font?: FormFont };
+    // a font or a collection is set whole, with no value; with neither, the property goes back to its default.
+    | { readonly kind: "set"; readonly controls: readonly ControlId[]; readonly property: string; readonly value: string | null; readonly font?: FormFont; readonly items?: readonly DesignerItem[] };
 
 export interface EditResult {
     readonly edits: readonly TextEdit[];
@@ -311,6 +331,21 @@ export type PageStrings = Readonly<Record<
     | "underline"
     | "strikethrough"
     | "sample"
+    | "itemsOf"
+    | "editItems"
+    | "itemNumber"
+    | "newItem"
+    | "cellOf"
+    | "newCell"
+    | "moveUp"
+    | "moveDown"
+    | "deleteItem"
+    | "moveUpTip"
+    | "moveDownTip"
+    | "deleteItemTip"
+    | "itemCommands"
+    | "copyRows"
+    | "itemKeys"
     | "ok"
     | "cancel"
     | "tabOrder"
@@ -339,7 +374,8 @@ export type FromPage =
     | { readonly type: "scale"; readonly scale: number }
     | { readonly type: "select"; readonly controls: readonly ControlId[]; readonly reveal: boolean }
     | { readonly type: "page"; readonly control: ControlId; readonly page: number }
-    | { readonly type: "edit"; readonly id: number; readonly action: EditAction }
+    // `was` are the items a dialog was opened with, for an action that sets items.
+    | { readonly type: "edit"; readonly id: number; readonly action: EditAction; readonly was?: DesignerItems }
     | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
     | { readonly type: "rename"; readonly id: number; readonly control: ControlId | null; readonly newName: string }
     | { readonly type: "askName"; readonly control: ControlId | null }
@@ -363,8 +399,8 @@ export type ToPage =
     | { readonly type: "select"; readonly control: ControlId }
     | { readonly type: "folded"; readonly groups: readonly string[] }
     | { readonly type: "panels"; readonly panels: Panels }
-    // where the user was when the form was renamed: on a property, or on the drawing.
-    | { readonly type: "resume"; readonly property: string | null }
+    // where the user goes on in a page that follows another: on a property, or on the drawing. A page made again after it was hidden gets the selection too.
+    | { readonly type: "resume"; readonly property: string | null; readonly controls?: readonly ControlId[] }
     // what came of going to a handler: the platform's refusal, or nothing when it worked.
     | { readonly type: "handled"; readonly problem: string | null }
     // the editor's context menu asks to rename what is selected.

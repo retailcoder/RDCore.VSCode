@@ -6,6 +6,7 @@ import { ErrorCodes, LSPErrorCodes, type WorkspaceEdit } from "vscode-languagecl
 import {
     type AboutControls,
     type ControlId,
+    type DesignerItems,
     type EditAction,
     type EditResult,
     type EventsResult,
@@ -39,6 +40,7 @@ import {
     withFold,
     withPage,
 } from "./designer";
+import { sameTable } from "./designerItems";
 import { type FlowHost, type Form, type NewFormHost, folderOfForm, newForm, openHandler, renameControl } from "./designerFlows";
 import { Names } from "./designerNames";
 import { askName } from "./nameBox";
@@ -399,6 +401,8 @@ class Designer {
     private earlierVersions = 0;
     private pages: SelectedPage[] = [];
     private selection: readonly ControlId[] = [];
+    // whether a page has said what is selected: until one has, what a window loaded again kept is the page's alone.
+    private selectionTold = false;
     private controls: readonly FormControl[] = [];
     private controlsVersion = -1;
     private scale = 1;
@@ -507,7 +511,10 @@ class Designer {
 
     private async receive(message: FromPage): Promise<void> {
         switch (message.type) {
-            case "ready":
+            case "ready": {
+                // VS Code makes the page again after it hid it: the selection is this designer's to give back, not the old page's, which may not have drawn
+                // the last change.
+                const again = this.ready;
                 this.ready = true;
                 this.scale = message.scale;
                 this.announce();
@@ -515,14 +522,18 @@ class Designer {
                 if (this.resumeAt !== undefined) {
                     this.post({ type: "resume", property: this.resumeAt });
                     this.resumeAt = undefined;
+                } else if (again) {
+                    this.post({ type: "resume", property: null, controls: this.selectionTold ? this.selection : undefined });
                 }
                 break;
+            }
             case "scale":
                 this.scale = message.scale;
                 this.showing.ask();
                 break;
             case "select":
                 this.selection = message.controls;
+                this.selectionTold = true;
                 this.describing.ask();
                 this.listing.ask();
                 if (message.reveal) {
@@ -537,7 +548,7 @@ class Designer {
                 this.entered();
                 break;
             case "edit":
-                this.act(() => this.edit(message.id, message.action));
+                this.act(() => this.edit(message.id, message.action, message.was));
                 break;
             case "rename":
                 this.act(() => this.renameInList(message.id, message.control, message.newName));
@@ -685,11 +696,11 @@ class Designer {
     }
 
     // the page is always answered: it shows no new picture until it is.
-    private async edit(id: number, action: EditAction): Promise<void> {
+    private async edit(id: number, action: EditAction, was?: DesignerItems): Promise<void> {
         let select: readonly ControlId[] = [];
         let problem: string | null;
         try {
-            ({ select, problem } = await this.change(action));
+            ({ select, problem } = was && action.kind === "set" ? await this.changeItems(action, was) : await this.change(action));
         } catch (error) {
             this.platform.log(`The form designer's edit failed: ${(error as Error).message}`);
             problem = problemOf(error);
@@ -711,15 +722,45 @@ class Designer {
             if (this.document.version !== version) {
                 continue;
             }
-            if (result.problem !== null || result.edits.length === 0) {
-                return result;
-            }
-
-            const edit = new vscode.WorkspaceEdit();
-            edit.set(this.document.uri, result.edits.map(({ range, newText }) => vscode.TextEdit.replace(rangeOf(range), newText)));
-            return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text. Try again.") };
+            return this.apply(result);
         }
+        return this.changing();
+    }
+
+    // the items a dialog sets are numbered as it read them: they go only to a text that still has those items, and are never sent again by themselves.
+    private async changeItems(action: EditAction & { readonly kind: "set" }, was: DesignerItems): Promise<{ select: readonly ControlId[]; problem: string | null }> {
+        const { version } = this.document;
+        const { properties, problem } = await this.requestOfText<PropertiesResult>(PropertiesMethod, { controls: action.controls });
+        if (problem !== null) {
+            return { select: [], problem };
+        }
+        const now = properties.find(property => property.name === action.property)?.items;
+        if (!now || !sameTable(was, now)) {
+            return {
+                select: [],
+                problem: vscode.l10n.t("The items changed in the form's text while this dialog was open. Copy your rows, close the dialog and open it again."),
+            };
+        }
+        if (this.document.version !== version) {
+            return this.changing();
+        }
+        const result = await this.requestOfText<EditResult>(EditMethod, { action });
+        return this.document.version === version ? this.apply(result) : this.changing();
+    }
+
+    private changing(): { select: readonly ControlId[]; problem: string } {
         return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
+    }
+
+    // one answer is one edit of the text, and one Undo.
+    private async apply(result: EditResult): Promise<{ select: readonly ControlId[]; problem: string | null }> {
+        if (result.problem !== null || result.edits.length === 0) {
+            return result;
+        }
+
+        const edit = new vscode.WorkspaceEdit();
+        edit.set(this.document.uri, result.edits.map(({ range, newText }) => vscode.TextEdit.replace(rangeOf(range), newText)));
+        return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text. Try again.") };
     }
 
     // a rename typed on the properties' Name line: the page is answered as for an edit.
@@ -994,6 +1035,21 @@ function pageStrings(): PageStrings {
         underline: vscode.l10n.t("Underline"),
         strikethrough: vscode.l10n.t("Strikethrough"),
         sample: vscode.l10n.t("Sample"),
+        itemsOf: vscode.l10n.t("{0} of {1}"),
+        editItems: vscode.l10n.t("Edit {0}…"),
+        itemNumber: vscode.l10n.t("Item"),
+        newItem: vscode.l10n.t("New item"),
+        cellOf: vscode.l10n.t("{0}, item {1}"),
+        newCell: vscode.l10n.t("{0}, new item"),
+        moveUp: vscode.l10n.t("Move up"),
+        moveDown: vscode.l10n.t("Move down"),
+        deleteItem: vscode.l10n.t("Delete"),
+        moveUpTip: vscode.l10n.t("Move up (Alt+Up)"),
+        moveDownTip: vscode.l10n.t("Move down (Alt+Down)"),
+        deleteItemTip: vscode.l10n.t("Delete (Ctrl+Delete)"),
+        itemCommands: vscode.l10n.t("Commands of the item"),
+        copyRows: vscode.l10n.t("Copy rows"),
+        itemKeys: vscode.l10n.t("Enter and the Up and Down keys go to another item, Alt with Up or Down moves it, Ctrl+Delete deletes it, Ctrl+Enter is OK, and Escape is Cancel."),
         ok: vscode.l10n.t("OK"),
         cancel: vscode.l10n.t("Cancel"),
         tabOrder: vscode.l10n.t("Tab order"),
