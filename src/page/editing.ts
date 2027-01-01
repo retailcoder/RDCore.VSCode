@@ -384,6 +384,11 @@ export class Editing {
         }
     }
 
+    /** Whether the mouse is held on the drawing or the toolbox, or a drop waits for the platform's answer. */
+    get isBusy(): boolean {
+        return this.press !== undefined || this.drag !== undefined || this.dropping.isHeld;
+    }
+
     /** Says that what the user did waits for the picture. */
     showWait(isWaiting: boolean): void {
         const text = isWaiting ? this.page.strings.waiting : "";

@@ -471,6 +471,9 @@ class Designer {
     private refusals = 0;
     // whether the user is choosing a file.
     private browsing = false;
+    // the answer last told to the page, and whether the one on its way is told only when it differs: the user came back to the designer.
+    private told: string | undefined;
+    private isQuiet = false;
     private readonly showing = new Latest(() => inTurn(this.document.uri.toString(), () => this.show()), error => this.failed(error));
     private readonly describing = new Latest(() => this.describe(), error => this.failed(error));
     private readonly listing = new Latest(() => this.listEvents(), error => this.failed(error));
@@ -503,6 +506,7 @@ class Designer {
                 }
             }),
             vscode.window.onDidChangeTextEditorSelection(event => this.textSelected(event)),
+            this.windowFocus(),
             platform.onDidChange(() => {
                 this.announce();
                 this.refresh();
@@ -524,6 +528,26 @@ class Designer {
             new vscode.RelativePattern(vscode.Uri.joinPath(module, ".."), module.path.slice(module.path.lastIndexOf("/") + 1)));
         const changed = () => this.listing.ask();
         return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
+    }
+
+    // the page doesn't hear of the window's return when the keyboard is elsewhere in it.
+    private windowFocus(): vscode.Disposable {
+        let { focused } = vscode.window.state;
+        return vscode.window.onDidChangeWindowState(state => {
+            if (state.focused && !focused && this.panel.visible) {
+                this.post({ type: "windowBack" });
+            }
+            focused = state.focused;
+        });
+    }
+
+    // a file of the form, such as a picture, may have changed while the user was elsewhere: the same text is shown again. One that is being shown
+    // already answers for this return too.
+    private look(): void {
+        if (this.panel.visible && !this.showing.isRunning) {
+            this.isQuiet = true;
+            this.showing.ask();
+        }
     }
 
     // a panel's number is good for one text: what was selected by its number isn't any more.
@@ -624,6 +648,9 @@ class Designer {
                 break;
             case "picture":
                 this.showing.askOnce();
+                break;
+            case "look":
+                this.look();
                 break;
             case "rename":
                 this.act(() => this.renameInList(message.id, message.control, message.newName));
@@ -907,9 +934,14 @@ class Designer {
                 throw new Refusal(vscode.l10n.t("The picture couldn't be copied to the project: {0}", (error as Error).message));
             });
             copy = placed.copy;
+            const before = this.version;
             const { problem } = await this.change({ ...action, value: placed.path }, read);
             if (problem !== null) {
                 throw new Refusal(problem);
+            }
+            // a file copied under the path the form has already changes no text, so nothing else has it drawn.
+            if (copy && this.version === before && this.panel.visible) {
+                this.showing.ask();
             }
         } catch (error) {
             this.refusePicture(error);
@@ -1022,11 +1054,13 @@ class Designer {
 
     // a picture that fails is asked for again at once, a few times; then the page is told, and has it asked for when the user needs it.
     private async show(): Promise<void> {
+        const { isQuiet } = this;
+        this.isQuiet = false;
         for (let attempt = 1; ; attempt++) {
             const { version } = this;
             try {
                 const problem = await this.unavailable();
-                return problem ? this.post({ type: "notShown", problem }) : await this.draw();
+                return problem ? this.sayNotShown(problem) : await this.draw(isQuiet);
             } catch (error) {
                 // another text has its own picture to come.
                 if (this.version !== version) {
@@ -1034,14 +1068,20 @@ class Designer {
                 }
                 this.platform.log(`The form designer couldn't show the form: ${(error as Error).message}`);
                 if (attempt === ShowAttempts) {
-                    this.post({ type: "notShown", problem: isOvertaken(error) ? changing() : problemOf(error) });
+                    this.sayNotShown(isOvertaken(error) ? changing() : problemOf(error));
                     return;
                 }
             }
         }
     }
 
-    private async draw(): Promise<void> {
+    // the page has a sentence above its picture now, which the next answer takes away even when it is the last one told.
+    private sayNotShown(problem: string): void {
+        this.told = undefined;
+        this.post({ type: "notShown", problem });
+    }
+
+    private async draw(isQuiet: boolean): Promise<void> {
         const { version } = this;
         const { state } = this.names;
         const result = await this.requestOfText<ShowResult>(ShowMethod, { scale: this.scale, pages: this.pages });
@@ -1052,7 +1092,13 @@ class Designer {
         const controls = this.names.shown(result.controls);
         this.controls = controlsOn(controls);
         this.controlsVersion = version;
-        this.post({ type: "shown", version, panelsFrom: this.panelsFrom, result: { ...result, controls } });
+        const shown = { type: "shown", version, panelsFrom: this.panelsFrom, result: { ...result, controls } } as const;
+        const answer = JSON.stringify(shown);
+        // the same answer again is not told: the page stays as it is, with what it says.
+        if (!isQuiet || answer !== this.told) {
+            this.told = answer;
+            this.post(shown);
+        }
     }
 
     private async describe(): Promise<void> {
@@ -1158,6 +1204,10 @@ class Latest {
     private wanted = false;
 
     constructor(private readonly run: () => Promise<void>, private readonly failed: (error: unknown) => void) {}
+
+    get isRunning(): boolean {
+        return this.running;
+    }
 
     ask(): void {
         this.wanted = true;

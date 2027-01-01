@@ -488,6 +488,8 @@ export type FromPage =
     | { readonly type: "openText"; readonly at: TextPosition | null }
     // an action waits for the picture of the latest text: one that isn't on its way is asked for.
     | { readonly type: "picture" }
+    // the user is back in the designer or its window, and neither drags nor types: a file of the form may have changed.
+    | { readonly type: "look" }
     // the answer to "commit", after what it made the page ask, and after what waited for a picture.
     | { readonly type: "committed" };
 
@@ -517,6 +519,8 @@ export type ToPage =
     | { readonly type: "handled"; readonly problem: string | null }
     // the editor's context menu asks to rename what is selected.
     | { readonly type: "askRename" }
+    // VS Code's window has the focus again, wherever in it the keyboard is.
+    | { readonly type: "windowBack" }
     // the user is about to leave the designer: what is typed and not entered yet is entered.
     | { readonly type: "commit" };
 

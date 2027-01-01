@@ -58,6 +58,7 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
     const folders = [];
     const changed = new Signal();
     const renamedFiles = new Signal();
+    const windowState = new Signal();
     const closed = new Signal();
     const commands = [];
     const tabsChanged = new Signal();
@@ -113,6 +114,7 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
         commands: { registerCommand: (name, run) => (registered.set(name, run), nothing), executeCommand: async (...command) => void commands.push(command) },
         window: {
             tabGroups, visibleTextEditors: [], onDidChangeTextEditorSelection: never,
+            state: { focused: true }, onDidChangeWindowState: windowState.event,
             showTextDocument: async (uri, options) => void shown.push({ path: uri.path, ...options }),
             showInformationMessage: async message => void messages.push(message),
             registerCustomEditorProvider: (_, given) => ((provider = given), nothing),
@@ -394,6 +396,11 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
                 setText(...undone.pop());
                 undone.pop();
             }
+            await settle();
+        },
+        /** VS Code's window gets or loses the focus, or says something else of itself. */
+        async focusWindow(focused) {
+            windowState.fire({ focused });
             await settle();
         },
         /** VS Code hides the first designer's panel behind another tab. */
