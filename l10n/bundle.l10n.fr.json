@@ -45,6 +45,7 @@
   "default event": "événement par défaut",
   "Renaming the form…": "Changement du nom du formulaire…",
   "Waiting for the platform. What you did is done once the form is up to date.": "En attente de la plateforme. Ce que vous avez fait s'appliquera dès que le formulaire sera à jour.",
+  "The designer couldn't do that: {0}": "Le concepteur n'a pas pu faire cela : {0}",
   "(default)": "(par défaut)",
   "has a procedure": "a une procédure",
   "{0}: choose a font": "{0} : choisir une police",

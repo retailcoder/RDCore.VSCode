@@ -428,7 +428,7 @@ export type PageStrings = Readonly<Record<
     | "tabStop"
     | "renamingForm"
     | "waiting"
-    | "textChanged", string>>;
+    | "textChanged" | "actionFailed", string>>;
 
 /** The tabs of the side panel: the properties by category, the properties by name, and the events. */
 export type PanelTab = "category" | "name" | "events";

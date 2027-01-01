@@ -269,3 +269,17 @@ test("a drag let go before its turn captures no pointer, which a browser refuses
     await tap(designer);
     assert.equal(edits(designer).length, 3);
 });
+
+test("an action that fails in the page is said, and what comes after it is done", async () => {
+    const designer = await open();
+    const { page } = designer;
+    page.document.body.setPointerCapture = () => {
+        throw new Error("boom");
+    };
+    // a browser reports what a listener throws, and goes on.
+    await designer.drag("cmdFree", [40, 200]).catch(() => {});
+    const sentence = designer.said();
+    await designer.letGo();
+    await tap(designer);
+    assert.deepEqual([sentence, edits(designer).length], ["actionFailed", 2]);
+});

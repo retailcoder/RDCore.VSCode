@@ -1148,5 +1148,6 @@ function pageStrings(): PageStrings {
         renamingForm: vscode.l10n.t("Renaming the form…"),
         waiting: vscode.l10n.t("Waiting for the platform. What you did is done once the form is up to date."),
         textChanged: changing(),
+        actionFailed: vscode.l10n.t("The designer couldn't do that: {0}"),
     };
 }

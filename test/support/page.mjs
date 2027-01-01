@@ -364,7 +364,7 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
     strings.textContent = JSON.stringify(Object.fromEntries(["form", "controls", "control", "page", "properties", "severalControls", "severalValues", "notShown", "drawing",
         "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "showGrid", "delete", "reset", "keys", "codeKeys", "layoutKeys", "toolboxWidth", "propertiesWidth", "byCategory", "byName", "events", "oneControl", "goToHandler", "writeHandler", "defaultEvent", "defaultSpoken", "handled",
         "fontOf", "changeFont", "colorOf", "pickColor", "choicesOf", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop", "renamingForm",
-        "itemsOf", "editItems", "itemNumber", "newItem", "cellOf", "newCell", "moveUp", "moveDown", "deleteItem", "moveUpTip", "moveDownTip", "deleteItemTip", "itemCommands", "copyRows", "itemKeys", "waiting", "textChanged"].map(key => [key, key])));
+        "itemsOf", "editItems", "itemNumber", "newItem", "cellOf", "newCell", "moveUp", "moveDown", "deleteItem", "moveUpTip", "moveDownTip", "deleteItemTip", "itemCommands", "copyRows", "itemKeys", "waiting", "textChanged", "actionFailed"].map(key => [key, key])));
     document.body.append(strings);
 
     const posted = [];

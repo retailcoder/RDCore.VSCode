@@ -440,7 +440,13 @@ export class Page {
         this.isGoingOn = true;
         while (this.isWaiting && this.isReady(this.waits[0])) {
             const next = this.waits.shift()!;
-            next.run(this.turnOf(next));
+            // an action that fails is said, and what waits behind it is still done.
+            try {
+                next.run(this.turnOf(next));
+            } catch (error) {
+                console.error(error);
+                this.say(format(this.strings.actionFailed, (error as Error).message));
+            }
         }
         this.isGoingOn = false;
         // what the page shows already isn't said to wait.
