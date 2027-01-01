@@ -237,7 +237,7 @@ test("several controls selected during a rename stay selected, and are changed t
     designer.page.key("Enter");
     await designer.settle();
 
-    assert.deepEqual(designer.form().controls.map(({ top }) => top), ["72", "72"]);
+    assert.deepEqual(designer.form().controls.map(({ top }) => top), [72, 72]);
     sameEverywhere(designer, "cmdSave", "cmdTwo");
 });
 

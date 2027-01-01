@@ -735,6 +735,7 @@
     "typecheck": "tsc --noEmit && tsc -p src/page",
     "test": "node esbuild.mjs && node --test \"test/*.test.mjs\"",
     "coverage": "node scripts/coverage.mjs",
+    "try-designer": "node test/standin/open.mjs",
     "smoke": "node esbuild.mjs && node scripts/smoke.mjs",
     "package": "vsce package --no-dependencies",
     "vscode:prepublish": "npm run typecheck && node esbuild.mjs --production",

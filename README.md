@@ -134,6 +134,7 @@ RDCore v0.8.0-alpha or later adds an icon for each control in the toolbox, and w
 - **Groups:** the groups of the toolbox and of the properties fold. The folded groups, the widths of the panels and the tab stay as you left them.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
 - **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
+- **Acting before the picture is redrawn:** you don't have to wait for it. What you do is done in order: a drag is done once the picture of the latest text is there, and so is a value you set after it. Outside a panel that places its controls, the arrow keys move the control at once, and the steps that wait are one change of the text. While something waits, Ctrl+Z takes back the last thing that waits, and Esc gives up all of it.
 
 The keys on the picture are:
 
@@ -147,6 +148,18 @@ The keys on the picture are:
 | Esc | Gives up a drag, or goes to the list of controls |
 
 Turn **Snap to grid** off to move and resize without snapping to the grid. With a platform of v0.7.2-alpha, rename a control in the code.
+
+### Layout panels
+
+A `StackPanel`, a `WrapPanel`, a `DockPanel` and a `GridPanel` place the controls in them. With a platform that describes its panels to the designer, you drag controls into them, out of them and within them:
+
+- **While you drag:** the container under the pointer is outlined, with the place the control lands in, and you see where the other controls go to make room: they move there, or dashed outlines show their new places. In a very full panel, only the place is shown.
+- **Letting go** puts the control there, even when the platform hasn't said yet where it goes. Esc puts everything back.
+- **New controls:** drag a tool into a panel, or click the tool and then the panel, and the control goes in it. Draw the control over a panel, and it goes on top, in what holds the panel, where and as large as you drew it. Drag it to put it in the panel.
+- **Free places:** in a cell of a `GridPanel` and in the middle of a `DockPanel`, the control goes where you drop it, along the grid.
+- **A container that can't hold a control** has a red outline, and the reason is shown under what you drag.
+- **Selecting a panel:** click its border, or press Alt+Up to select what holds the selection. A panel without a name is in the list by its class and its first controls, such as `(StackPanel: cmdOK, cmdCancel, …)`.
+- **Arrow keys:** they move a control that its panel places to the panel's next place that way.
 
 ### The code of a form
 
@@ -216,6 +229,7 @@ npm run package
 
 - `npm run build` bundles the extension into `dist/`, and `npm run watch` keeps doing it.
 - F5 in this repository starts an Extension Development Host on `samples/hello`, a small project to try the extension on.
+- `npm run try-designer` opens the form designer in a separate VS Code window, on a form with the four layout panels, over a stand-in of the platform. It shows how dragging feels, and leaves your own settings and extensions alone. `npm run try-designer -- --drop 1500` makes the stand-in slow to say where a control can go.
 - `npm run smoke` starts the language server and the debug adapter of a platform with the extension's own launch code, sends each its `initialize` request, and prints what they answer. It checks completion and hover in the sample: a member of its class, a member of the standard library's `Debug` object, a variable and `CStr`. It then runs the sample program to a conditional breakpoint. It takes `--platform-root <folder>` (or `RDCORE_SMOKE_PLATFORM_ROOT`) and `--workspace <folder>`. The build workflow runs it on Linux against the latest RDCore release.
 - `npm run mcp-check` starts the platform's MCP server with the extension's own launch code, on a copy of a workspace, and checks its answers over standard input and output: `initialize`, the list of tools, and calls of `outline`, `find_symbol`, `definition`, `references`, `describe_at`, `get_diagnostics`, `list_fixes`, `preview_fix` and `rename`, whose edit it checks in the copy. A call the server answers with "still loading" is made again, and no call starts once 5 minutes have gone by since the first: the check then fails, saying the workspace was still loading. It takes the same options as `npm run smoke`.
 

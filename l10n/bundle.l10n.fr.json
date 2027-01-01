@@ -44,6 +44,8 @@
   "Write a procedure for {0}": "Écrire une procédure pour {0}",
   "default event": "événement par défaut",
   "Renaming the form…": "Changement du nom du formulaire…",
+  "Waiting for the platform. What you did is done once the form is up to date.": "En attente de la plateforme. Ce que vous avez fait s'appliquera dès que le formulaire sera à jour.",
+  "The designer couldn't do that: {0}": "Le concepteur n'a pas pu faire cela : {0}",
   "(default)": "(par défaut)",
   "has a procedure": "a une procédure",
   "{0}: choose a font": "{0} : choisir une police",
@@ -94,5 +96,6 @@
   "Delete": "Supprimer",
   "Copy rows": "Copier les lignes",
   "Enter and the Up and Down keys go to another item, Alt with Up or Down moves it, Ctrl+Delete deletes it, Ctrl+Enter is OK, and Escape is Cancel.": "Entrée et les touches Haut et Bas vont à un autre élément, Alt avec Haut ou Bas le déplace, Ctrl+Suppr le supprime, Ctrl+Entrée vaut OK, et Échap vaut Annuler.",
-  "The items changed in the form's text while this dialog was open. Copy your rows, close the dialog and open it again.": "Les éléments ont changé dans le texte du formulaire pendant que cette boîte de dialogue était ouverte. Copiez vos lignes, fermez la boîte de dialogue et ouvrez-la de nouveau."
+  "The items changed in the form's text while this dialog was open. Copy your rows, close the dialog and open it again.": "Les éléments ont changé dans le texte du formulaire pendant que cette boîte de dialogue était ouverte. Copiez vos lignes, fermez la boîte de dialogue et ouvrez-la de nouveau.",
+  "In a panel that places its controls, the arrow keys move the selection to the next place. Alt and the up arrow select what holds the selection.": "Dans un panneau qui place ses contrôles, les flèches déplacent la sélection à la place suivante. Alt et la flèche vers le haut sélectionnent ce qui contient la sélection."
 }
