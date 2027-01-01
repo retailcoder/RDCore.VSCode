@@ -21,6 +21,8 @@ class Signal {
 }
 
 class Uri {
+    scheme = "file";
+    authority = "";
     constructor(path) {
         this.path = path;
     }
@@ -31,7 +33,7 @@ class Uri {
         return `file://${this.path}`;
     }
     static parse = uri => new Uri(uri.replace("file://", ""));
-    static joinPath = (uri, ...parts) => new Uri(parts.reduce((path, part) => (part === ".." ? path.replace(/\/[^/]*$/, "") : `${path}/${part}`), uri.path));
+    static joinPath = (uri, ...parts) => new Uri(parts.reduce((path, part) => (part === ".." ? path.replace(/\/[^/]*$/, "") : `${path.replace(/\/$/, "")}/${part}`), uri.path));
 }
 
 const keyOf = ({ name, index }) => (index === null ? name : `${name}(${index})`);
@@ -41,9 +43,18 @@ export const button = (name, top, more = {}) => ({ name, index: null, parent: nu
 
 /**
  * An editor with the designer open on a form of some controls, shown and with nothing selected. Another platform may answer, about a text of its own: a
- * version, and what gives the answer to a request.
+ * version, and what gives the answer to a request. The files that can be pictures are in memory: their content, by their path, or "link" for a link.
  */
-export async function openDesigner(controls, { version = 3, text, answer: answerOf } = {}) {
+export async function openDesigner(controls, { version = 3, text, answer: answerOf, files = {} } = {}) {
+    const disk = new Map(Object.entries(files));
+    const onDisk = uri => {
+        if (!disk.has(uri.path)) {
+            throw new Error(`no file ${uri.path}`);
+        }
+        return Buffer.from(disk.get(uri.path));
+    };
+    const fileDialogs = [];
+    const folders = [];
     const changed = new Signal();
     const renamedFiles = new Signal();
     const closed = new Signal();
@@ -95,6 +106,7 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
             }
         },
         TextEditorSelectionChangeKind: {},
+        FileType: { File: 1, SymbolicLink: 64 },
         l10n: { t: (text, ...values) => text.replace(/\{(\d)\}/g, (_, at) => values[at]) },
         env: { language: "en" },
         commands: { registerCommand: (name, run) => (registered.set(name, run), nothing), executeCommand: async (...command) => void commands.push(command) },
@@ -103,6 +115,7 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
             showTextDocument: async (uri, options) => void shown.push({ path: uri.path, ...options }),
             showInformationMessage: async message => void messages.push(message),
             registerCustomEditorProvider: (_, given) => ((provider = given), nothing),
+            showOpenDialog: options => new Promise(choose => fileDialogs.push({ options, choose: path => choose(path && [new Uri(path)]) })),
             createInputBox() {
                 const [accepted, hidden, valueChanged] = [new Signal(), new Signal(), new Signal()];
                 const box = {
@@ -125,6 +138,12 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
                     }
                     return {};
                 },
+                createDirectory: async uri => void folders.push(uri.path),
+                readDirectory: async uri => [...disk].filter(([path]) => path.replace(/[^/]+$/, "") === uri.path.replace(/\/?$/, "/"))
+                    .map(([path, content]) => [path.replace(/^.*\//, ""), content === "link" ? 65 : 1]),
+                readFile: async uri => onDisk(uri),
+                writeFile: async (uri, content) => void disk.set(uri.path, Buffer.from(content).toString()),
+                delete: async uri => void (onDisk(uri), disk.delete(uri.path)),
             },
             openTextDocument: async uri => documents.get(uri.toString()),
             onDidChangeTextDocument: changed.event, onDidCreateFiles: never, onDidDeleteFiles: never, onDidRenameFiles: renamedFiles.event,
@@ -343,7 +362,7 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
     const texts = [];
     const form = () => JSON.parse([...documents.values()].find(({ uri }) => uri.path.endsWith(".xaml")).text);
     return {
-        page, boxes, asked, settle, form, shown, messages,
+        page, boxes, asked, settle, form, shown, messages, disk, folders, fileDialogs,
         /** The user runs one of the extension's commands, by a key or the palette. */
         async run(command, ...args) {
             const done = registered.get(command)(...args);

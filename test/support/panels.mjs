@@ -6,8 +6,8 @@ import { answer } from "../standin/platform.mjs";
 export const text = fs.readFileSync(new URL("../standin/Panels.xaml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 /** The designer on the form with the four panels, and what a user sees and does there. */
-export async function open(answerOf = answer, version = 5) {
-    const designer = await openDesigner([], { version, text, answer: answerOf });
+export async function open(answerOf = answer, version = 5, more = {}) {
+    const designer = await openDesigner([], { version, text, answer: answerOf, ...more });
     const { page } = designer;
     // nothing has a size on this page: the drawing is said to be as large as the form.
     page.one(".canvas").getBoundingClientRect = () => ({ left: 0, top: 0, right: 640, bottom: 632 });

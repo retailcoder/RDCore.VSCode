@@ -310,7 +310,19 @@ function edited(text, form, select, problem = null) {
     return { edits: newText === text.replaceAll("\r\n", "\n") ? [] : [{ range, newText }], select: select.map(node => idOf(form, node)), problem: null };
 }
 
-function answerEdit({ text, action }) {
+// the picture a class has. A value without a point is no path: the form holds the picture itself.
+const PictureNames = { CommandButton: "Picture", Form: "Icon" };
+const folderOf = uri => new URL(".", uri).href;
+
+// why a path can't be a picture's: it is written as under the project's folder, and has a file there.
+function whyNoPicture(path, uri, hasFile) {
+    const names = path.split("/");
+    return !path.includes(".") ? "A picture is the path of a file, with its extension."
+        : path.includes(":") || names[0] === "" || names.includes("..") ? `${path} isn't under the project's folder.`
+        : hasFile(folderOf(uri) + names.map(encodeURIComponent).join("/")) ? null : `The project has no file ${path}.`;
+}
+
+function answerEdit({ uri, text, action }, hasFile) {
     const form = parse(text);
     const places = layOut(form);
     switch (action.kind) {
@@ -370,6 +382,12 @@ function answerEdit({ text, action }) {
             if (action.property === "Name" && all(form).some(node => node.attributes.Name === action.value)) {
                 return edited(text, form, [], `${action.value} is taken.`);
             }
+            if (action.value && nodes.every(({ cls }) => PictureNames[cls] === action.property) && nodes.some(({ attributes }) => attributes[action.property] !== action.value)) {
+                const problem = whyNoPicture(action.value, uri, hasFile);
+                if (problem) {
+                    return edited(text, form, [], problem);
+                }
+            }
             for (const { attributes } of nodes) {
                 if (action.items) {
                     attributes.Items = action.items.map(({ values }) => (values.Text ?? "").replace(/[<>&"|]/g, "")).join("|");
@@ -386,12 +404,12 @@ function answerEdit({ text, action }) {
     }
 }
 
-/** A property as a designer of a version hears of it, as the platform says it: one that doesn't know the sides has a text, and one that doesn't know the items can't change them. */
+/** A property as a designer of a version hears of it, as the platform says it: one that doesn't know the sides or the pictures has a text, and one that doesn't know the items can't change them. */
 export function knownTo(version, property) {
-    if (version >= Format || !["sides", "items"].includes(property.editor)) {
+    if (version >= Format || !["sides", "picture", "items"].includes(property.editor)) {
         return property;
     }
-    return property.editor === "sides" ? { ...property, editor: "text", choices: [] } : { ...property, editor: "none", isReadOnly: true, items: null };
+    return property.editor !== "items" ? { ...property, editor: "text", choices: [], pictureFiles: null } : { ...property, editor: "none", isReadOnly: true, items: null };
 }
 
 /** A list's items as a table of their texts, numbered by their place in the document. */
@@ -400,13 +418,14 @@ function itemsOf(texts) {
     return { columns: [column], rows: texts.map((Text, from) => ({ from, level: 0, values: { Text } })), maxLevel: 0, note: null };
 }
 
-function answerProperties({ text, controls, designerVersion = 0 }) {
+function answerProperties({ uri, text, controls, designerVersion = 0 }) {
     const form = parse(text);
     const nodes = controls.length ? controls.map(id => find(form, id)) : [form];
     const names = node => ["Name", ...(Panels.includes(node.cls) ? ["Padding"] : ["Caption"]), "Width", "Height",
         ...(Stacking.includes(node.cls) ? ["Orientation", "Spacing"] : []), ...(node.cls === "GridPanel" ? ["RowHeights", "ColumnWidths"] : []),
         ...(node.parent?.cls === "DockPanel" ? ["Dock"] : []), ...(node.parent?.cls === "GridPanel" ? ["GridRow", "GridColumn"] : []),
-        ...(node.parent && !layOut(form).get(node).isPlaced ? ["Left", "Top", "Anchor"] : []), ...(node.cls === "ListBox" ? ["Items"] : [])];
+        ...(node.parent && !layOut(form).get(node).isPlaced ? ["Left", "Top", "Anchor"] : []), ...(node.cls === "ListBox" ? ["Items"] : []),
+        ...(node.cls in PictureNames ? [PictureNames[node.cls]] : [])];
     const choices = { Orientation: ["Vertical", "Horizontal"], Dock: ["None", ...Sides] };
     const shared = names(nodes[0]).filter(name => nodes.every(node => names(node).includes(name)) && (nodes.length === 1 || name !== "Name"));
     return {
@@ -417,6 +436,14 @@ function answerProperties({ text, controls, designerVersion = 0 }) {
             if (name === "Anchor") {
                 const sides = AnchorSides.map(side => ({ value: side, label: side }));
                 return knownTo(designerVersion, { ...shown, value: isSame ? value || "Left, Top" : null, editor: "sides", choices: sides });
+            }
+            if (Object.values(PictureNames).includes(name)) {
+                const isHeld = value !== "" && !value.includes(".");
+                return knownTo(designerVersion, {
+                    ...shown, value: !isSame ? null : isHeld ? "" : value, display: isSame && isHeld ? "(in the form)" : null, editor: "picture",
+                    isDefault: nodes.every(node => !node.attributes[name]),
+                    pictureFiles: { projectFolder: folderOf(uri), copyFolder: `${folderOf(uri)}assets/`, extensions: name === "Icon" ? ["ico", "cur"] : ["png", "jpg", "jpeg", "gif", "bmp", "ico", "cur"] },
+                });
             }
             if (name === "Items") {
                 const texts = value.split("|").filter(Boolean);
@@ -471,7 +498,7 @@ const answers = {
     newForm: () => ({ name: "", files: [], open: null, problem: none }),
 };
 
-/** The stand-in's answer to a request of the designer: rdcore/designer/<name>. */
-export function answer(method, params) {
-    return answers[method.split("/").at(-1)](params);
+/** The stand-in's answer to a request of the designer: rdcore/designer/<name>. It is told whether the project has a file, by its address. */
+export function answer(method, params, hasFile = () => true) {
+    return answers[method.split("/").at(-1)](params, hasFile);
 }
