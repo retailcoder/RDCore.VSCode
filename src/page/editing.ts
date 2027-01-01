@@ -6,7 +6,7 @@ import { el, icon, setAttributes } from "./dom";
 import { takeable } from "./drops";
 import { type Spot, Dropping } from "./dropping";
 import { Kept, keep } from "./keep";
-import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, has, movable, moved, originAt, originFor, originOf, resized, snap, step, touched } from "./layout";
+import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, drawnIn, has, movable, moved, originFor, originOf, resized, snap, step, touched } from "./layout";
 import type { Page } from "./main";
 
 // how far the mouse goes before a press is a drag.
@@ -297,7 +297,7 @@ export class Editing {
         } else if (this.armed && this.page.surface.contains(event.target as Node)) {
             // a click with a tool chosen puts its control there, in its own size.
             this.dragging = true;
-            this.add(this.armed, this.onGrid(this.pointOf(event)));
+            this.add(this.armed, this.pointOf(event));
         } else if (this.pressedOn !== undefined) {
             this.dragging = true;
             if (this.page.selection.length !== 1) {
@@ -443,8 +443,14 @@ export class Editing {
             },
             drop: by => {
                 const { left, top, width, height } = box(by);
-                const drawn = width > 0 && height > 0;
-                this.add(tool, { x: left, y: top }, from, drawn ? { width, height } : undefined);
+                if (width === 0 && height === 0) {
+                    this.add(tool, from);
+                    return;
+                }
+                // a rectangle is where the user wants the control: over a panel, not in it. One without an area has the size of the class.
+                const size = width > 0 && height > 0 ? { width, height } : undefined;
+                this.arm(undefined);
+                this.sendAdd(tool, drawnIn(this.page.controls, this.page.all, from), { x: left, y: top }, size);
             },
             end: () => (this.rubber.hidden = true),
         };
@@ -478,7 +484,7 @@ export class Editing {
                     over(event);
                     dropping.letGo();
                 } else if (this.isOnForm(event)) {
-                    this.add(tool, this.onGrid(this.pointOf(event)), this.pointOf(event));
+                    this.add(tool, this.pointOf(event));
                 }
             },
             end: () => (this.ghost.hidden = true),
@@ -491,21 +497,25 @@ export class Editing {
             && event.clientX >= canvas.left && event.clientX < canvas.right && event.clientY >= canvas.top && event.clientY < canvas.bottom;
     }
 
-    // a point on the grid of the container it is in; the end of a rectangle is on the grid of the container it began in.
+    // a point on the grid of what a control drawn there is put in; the end of a rectangle is on the grid of what it began in.
     private onGrid(point: Point, start = point): Point {
-        const origin = originAt(containerAt(this.page.controls, start) ?? this.page.form, start);
+        const origin = originOf(drawnIn(this.page.controls, this.page.all, start) ?? this.page.form);
         return { x: snap(point.x, origin.x, this.grid), y: snap(point.y, origin.y, this.grid) };
     }
 
-    private add(tool: ToolboxClass, at: Point, inside = at, size?: { width: number; height: number }): void {
-        const container = containerAt(this.page.controls, inside);
+    // a click with a tool: its control goes there as if the tool had been dragged there.
+    private add(tool: ToolboxClass, point: Point): void {
         this.arm(undefined);
         if (this.page.canLayOut) {
-            this.dropping.bring(tool, inside, { left: at.x, top: at.y, width: size?.width ?? tool.width, height: size?.height ?? tool.height }, size !== undefined);
-            this.dropping.over({ ...inside, isOutside: false });
+            this.dropping.bring(tool, point);
+            this.dropping.over({ ...point, isOutside: false });
             this.dropping.letGo();
-            return;
+        } else {
+            this.sendAdd(tool, containerAt(this.page.controls, point), this.onGrid(point));
         }
+    }
+
+    private sendAdd(tool: ToolboxClass, container: FormControl | undefined, at: Point, size?: { width: number; height: number }): void {
         this.send({
             kind: "add", className: tool.className, container: container?.control ?? null, page: container?.selectedPage ?? null,
             left: at.x, top: at.y, width: size?.width ?? null, height: size?.height ?? null,
@@ -647,7 +657,10 @@ export class Editing {
     private say(at: Bounds, text: string): void {
         this.measure.hidden = false;
         this.measure.textContent = text;
-        this.measure.style.left = `${at.left}px`;
+        // a long text, such as a reason, doesn't go out of the part of the form that shows.
+        const { canvas, surface } = this.page;
+        const room = canvas.scrollLeft + canvas.clientWidth - surface.offsetLeft - this.measure.offsetWidth - 4;
+        this.measure.style.left = `${Math.max(0, Math.min(at.left, room))}px`;
         this.measure.style.top = `${at.top + at.height + 4}px`;
     }
 

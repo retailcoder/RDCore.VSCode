@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { answer } from "./standin/platform.mjs";
 
 const require = createRequire(import.meta.url);
-const { containerKey, planAt, releaseAt, slotAt, takeable, targetAt, toAsk } = require("../out/drops.js");
-const { byKey, gridAreas } = require("../out/layout.js");
+const { containerKey, planAt, releaseAt, slotAt, takeable, targetAt, toAsk, toAskFirst } = require("../out/drops.js");
+const { byKey, drawnIn, gridAreas } = require("../out/layout.js");
 const { keepsPanels, namesPanel } = require("../out/designer.js");
 
 const text = fs.readFileSync(new URL("standin/Panels.xaml", import.meta.url), "utf8");
@@ -21,11 +21,14 @@ const nameOf = control => control?.control?.name || (control?.control ? `#${cont
 const corners = boxes => boxes.map(({ left, top }) => [left, top]);
 
 /** A drag of controls, held by the corner of the first. */
-function dragOf(...names) {
+const dragOf = (...names) => heldBy(0, 0, ...names);
+
+/** A drag held by a part of the first control: 0 is its left or top side, and 1 the other. */
+function heldBy(across, down, ...names) {
     const dragged = takeable(names.map(name => all.get(name)), controls, all);
     const lead = dragged.indexOf(all.get(names[0]));
-    const { left, top } = dragged[lead].bounds;
-    return { form, controls, all, dragged, lead, from: at(left, top), starts: dragged.map(({ bounds }) => bounds) };
+    const { left, top, width, height } = dragged[lead].bounds;
+    return { form, controls, all, dragged, lead, from: at(left + across * width, top + down * height), starts: dragged.map(({ bounds }) => bounds) };
 }
 
 /** What the platform answered during a drag about containers. */
@@ -101,6 +104,8 @@ test("in a grid, the control snaps from the corner of the cell under the mouse, 
     // the cell begins at 120, 248: 21 from it is nearest to 24, and 11 to 8.
     assert.deepEqual([corners(carried), from], [[[144, 256]], { x: 24, y: 8 }]);
     assert.deepEqual(cell, { left: 120, top: 240, width: 192, height: 88 });
+    // the middle of a dock panel is no cell.
+    assert.equal(plan(drag, answersTo(drag, dock), 461, 299).cell, undefined);
 });
 
 test("letting go sends the slot, with the version of the text it was answered for", () => {
@@ -158,21 +163,55 @@ test("a container that refuses the controls says why, and takes nothing", () => 
     assert.deepEqual(release(drag, answersTo(drag, stack), 190, 60), { kind: "none", problem });
 });
 
-test("a new control has the size the user drew, or its class's own", () => {
-    const box = { left: 184, top: 60, width: 40, height: 20 };
+test("a control that leaves its panel has its own size in a free place, held by the same part of it, and the panel's again over the panel", () => {
+    const inner = all.get("#4");
+    // stretched to 224 by 24, and held near its right end.
+    const drag = heldBy(0.875, 0.5, "cmdWide");
+    const answers = answersTo(drag, form, inner);
+    const [out] = plan(drag, answers, 300, 230).carried;
+    assert.deepEqual(out, { left: 216, top: 216, width: 96, height: 24 });
+    // it lands as it is shown.
+    const { action, landing } = release(drag, answers, 300, 230);
+    assert.deepEqual([action.kind, action.left, action.top, landing], ["move", 216, 216, [out]]);
+    const back = plan(drag, answers, 238, 500);
+    assert.deepEqual([back.carried[0].width, back.place[0].width], [224, 224]);
+});
+
+test("a control that leaves its panel keeps the size written for it", () => {
+    const drag = heldBy(0.5, 0.5, "lblTitle");
+    const [{ width, height }] = plan(drag, answersTo(drag, form), 100, 230).carried;
+    assert.deepEqual([drag.starts[0].width, width, height], [296, 120, 32]);
+});
+
+test("two controls that leave a panel keep their distance, each in its own size", () => {
+    const drag = heldBy(0.875, 0.5, "cmdWide", "cmdInner");
+    const { carried } = plan(drag, answersTo(drag, form), 300, 230);
+    assert.deepEqual(carried.map(({ left, top, width, height }) => [left, top, width, height]), [[216, 184, 96, 24], [216, 216, 96, 24]]);
+});
+
+test("the size out of the panel is known before the mouse is out, and in each free place after", () => {
+    const drag = heldBy(0.875, 0.5, "cmdWide");
+    assert.equal(nameOf(toAskFirst(drag)), "fraNested");
+    assert.equal(nameOf(toAskFirst(dragOf("cmdOK"))), "form");
+    assert.equal(toAskFirst(dragOf("cmdFree")), undefined);
+    assert.equal(plan(drag, answersTo(drag, all.get("fraNested")), 300, 230).carried[0].width, 96);
+});
+
+test("a new control goes to the slot with its class's own size", () => {
+    const box = { left: 184, top: 60, width: 96, height: 32 };
     const drag = { form, controls, all, dragged: [], tool: tool("CommandButton"), starts: [box], lead: 0, from: at(184, 60) };
-    const sizeOf = more => {
-        const { action } = release({ ...drag, ...more }, answersTo(drag, stack), 184, 60);
-        assert.deepEqual([action.kind, action.className, action.slot], ["add", "CommandButton", 1]);
-        return [action.width, action.height];
-    };
-    assert.deepEqual(sizeOf({}), [null, null]);
-    assert.deepEqual(sizeOf({ drawn: { width: 40, height: 20 } }), [40, 20]);
+    const { action } = release(drag, answersTo(drag, stack), 184, 60);
+    assert.deepEqual([action.kind, action.className, action.slot, action.width, action.height], ["add", "CommandButton", 1, null, null]);
+});
+
+test("a control drawn over panels is put in what is around them", () => {
+    // in a panel of the form, in a frame, in a panel in a frame, and in a panel in that one.
+    assert.deepEqual([[200, 180], [100, 100], [300, 560], [50, 540]].map(([x, y]) => nameOf(drawnIn(controls, all, at(x, y)))), [undefined, "fraOptions", "fraNested", "fraNested"]);
 });
 
 test("the grid's dots begin at the corner of each cell, and a panel that places its controls has none", () => {
     const origins = gridAreas(form, controls).map(({ origin }) => `${origin.x},${origin.y}`);
-    assert.deepEqual(origins, ["0,0", "18,32", "24,248", "120,248", "24,328", "120,328", "328,152"]);
+    assert.deepEqual(origins, ["0,0", "18,32", "24,248", "120,248", "24,328", "120,328", "328,152", "18,464"]);
 });
 
 test("a panel keeps its number through an action that writes values only", () => {

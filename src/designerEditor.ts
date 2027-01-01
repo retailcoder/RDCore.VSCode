@@ -688,7 +688,9 @@ class Designer {
         try {
             result = version < this.panelsFrom && namesPanel({ container, controls })
                 ? { slots: [], problem: changing() }
-                : this.names.slots(await this.requestOfText<DropResult>(DropMethod, { container, page, controls, className, scale: this.scale, pages: this.pages } as AboutControls));
+                : this.names.slots(await this.requestOfText<DropResult>(DropMethod, {
+                    container, page, controls, className, scale: this.scale, pages: this.pages,
+                } as AboutControls));
         } catch (error) {
             this.platform.log(`The form designer couldn't ask where controls go: ${(error as Error).message}`);
             result = { slots: [], problem: (error as { code?: unknown }).code === LSPErrorCodes.ContentModified ? changing() : problemOf(error) };

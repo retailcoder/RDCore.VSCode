@@ -1,7 +1,7 @@
 // A drag into the containers of a form, on a platform that has panels: draws what drops.ts decides, asks the platform, and sends the action. The boxes
 // that are dragged carry their part of the picture; where they land and where the others go are outlines over it.
-import { type Bounds, type DropResult, type Move, type ToolboxClass, keyOf } from "../designer";
-import { type Answer, type Drag, type Plan, containerKey, planAt, releaseAt, takeable, toAsk } from "./drops";
+import { type Bounds, type DropResult, type Move, type ToolboxClass, isPanelId, keyOf } from "../designer";
+import { type Answer, type Container, type Drag, type Plan, containerKey, planAt, releaseAt, takeable, toAsk, toAskFirst } from "./drops";
 import { el } from "./dom";
 import { type Point } from "./layout";
 import { placeText, setBox } from "./editing";
@@ -56,12 +56,16 @@ export class Dropping {
         const dragged = takeable(page.selected(), page.controls, page.all);
         if (dragged.length > 0) {
             this.begin({ dragged, starts: dragged.map(({ bounds }) => bounds), lead: Math.max(0, dragged.findIndex(({ control }) => keyOf(control) === leadKey)), from });
+            const first = this.drag && toAskFirst(this.drag);
+            if (first) {
+                this.ask(first);
+            }
         }
     }
 
-    /** Begins a drag of a new control, whose corner is at the mouse, or which has a box, whose size the user drew or not. */
-    bring(tool: ToolboxClass, from: Point, box: Bounds = { left: from.x, top: from.y, width: tool.width, height: tool.height }, isDrawn = false): void {
-        this.begin({ dragged: [], tool, starts: [box], lead: 0, from, drawn: isDrawn ? { width: box.width, height: box.height } : undefined });
+    /** Begins a drag of a new control, whose corner is at the mouse. */
+    bring(tool: ToolboxClass, from: Point): void {
+        this.begin({ dragged: [], tool, starts: [{ left: from.x, top: from.y, width: tool.width, height: tool.height }], lead: 0, from });
     }
 
     private begin(drag: Omit<Drag, "form" | "controls" | "all">): void {
@@ -80,16 +84,20 @@ export class Dropping {
         this.spot = spot;
         const container = spot.isOutside ? undefined : toAsk(this.drag, this.answers, spot);
         if (container) {
-            const key = containerKey(container);
-            this.answers.set(key, undefined);
-            this.questions.set(++this.lastQuestion, key);
-            const { dragged, tool } = this.drag;
-            this.page.post({
-                type: "drop", id: this.lastQuestion, version: this.page.shownVersion, container: container.control, page: container.selectedPage,
-                controls: dragged.map(({ control }) => control), className: tool?.className ?? null,
-            });
+            this.ask(container);
         }
         this.draw();
+    }
+
+    private ask(container: Container): void {
+        const key = containerKey(container);
+        this.answers.set(key, undefined);
+        this.questions.set(++this.lastQuestion, key);
+        const { dragged, tool } = this.drag!;
+        this.page.post({
+            type: "drop", id: this.lastQuestion, version: this.page.shownVersion, container: container.control, page: container.selectedPage,
+            controls: dragged.map(({ control }) => control), className: tool?.className ?? null,
+        });
     }
 
     /** The platform's answer to a question. */
@@ -100,7 +108,9 @@ export class Dropping {
         }
         this.questions.delete(id);
         this.answers.set(key, { version, result });
-        this.draw();
+        if (this.spot) {
+            this.draw();
+        }
         if (this.held) {
             this.letGo();
         }
@@ -148,6 +158,20 @@ export class Dropping {
         if (this.settling) {
             this.clear();
         }
+    }
+
+    /**
+     * The page has a new picture: what was dropped stays drawn until the browser shows it, or the control would be gone from both places for a moment.
+     * A panel without a name has another number in the new picture, so its box is let go of at once.
+     */
+    settledWith(image: HTMLImageElement): void {
+        const { drag } = this;
+        if (!this.settling || drag!.dragged.some(({ control }) => isPanelId(control))) {
+            this.settled();
+            return;
+        }
+        const settle = () => this.drag === drag && this.settled();
+        image.decode().then(settle, settle);
     }
 
     private hush(): void {
@@ -206,15 +230,23 @@ export class Dropping {
         }
         if (!this.carried) {
             this.carried = [];
-            for (const [index, { control }] of dragged.entries()) {
+            for (const { control } of dragged) {
                 const box = page.box(keyOf(control));
                 if (box) {
                     this.carried.push(box);
                     box.classList.add("carried");
                     box.style.backgroundImage = `url("${page.image.src}")`;
-                    box.style.backgroundSize = `${page.image.offsetWidth}px ${page.image.offsetHeight}px`;
-                    box.style.backgroundPosition = `${-starts[index].left}px ${-starts[index].top}px`;
                 }
+            }
+        }
+        // in another size, a control's part of the picture is stretched with it.
+        for (const [index, { control }] of dragged.entries()) {
+            const box = page.box(keyOf(control));
+            const { left, top, width, height } = starts[index];
+            const [across, down] = [width > 0 ? places[index].width / width : 1, height > 0 ? places[index].height / height : 1];
+            if (box) {
+                box.style.backgroundSize = `${page.image.offsetWidth * across}px ${page.image.offsetHeight * down}px`;
+                box.style.backgroundPosition = `${-left * across}px ${-top * down}px`;
             }
         }
         page.place(dragged.map(({ control }, index) => ({ control, ...places[index] })));

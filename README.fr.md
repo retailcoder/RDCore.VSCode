@@ -153,6 +153,7 @@ Un `StackPanel`, un `WrapPanel`, un `DockPanel` et un `GridPanel` placent les co
 
 - **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira. Des cadres en tirets montrent où vont les autres contrôles. Dans un panneau très rempli, seule la place est affichée.
 - **Relâcher** y met le contrôle, même quand les cadres ne sont pas encore affichés. Échap remet tout en place, comme le fait un changement du texte du formulaire.
+- **Nouveaux contrôles :** glissez un outil dans un panneau, ou cliquez sur l'outil puis sur le panneau, et le contrôle va dedans. Dessinez le contrôle par-dessus un panneau, et il se place au-dessus, dans ce qui contient le panneau, à l'endroit et de la taille que vous avez dessinés. Glissez-le pour le mettre dans le panneau.
 - **Places libres :** dans une cellule d'un `GridPanel` et au milieu d'un `DockPanel`, le contrôle va où vous le déposez, le long de la grille.
 - **Un conteneur qui ne peut pas recevoir un contrôle** a un cadre rouge, et la raison est à côté du pointeur.
 - **Sélectionner un panneau :** cliquez sur sa bordure, ou appuyez sur Alt+Haut pour sélectionner ce qui contient la sélection. Un panneau sans nom est dans la liste sous sa classe et ses premiers contrôles, comme `(StackPanel: cmdOK, cmdCancel, …)`.

@@ -20,6 +20,11 @@ const number = (node, name, otherwise = 0) => Number(node.attributes[name] ?? ot
 const right = box => box.left + box.width;
 const bottom = box => box.top + box.height;
 const boxOf = (left, top, toRight, toBottom) => ({ left, top, width: Math.max(0, toRight - left), height: Math.max(0, toBottom - top) });
+/** The size a control has where no panel gives it one: the one written, or its class's own. */
+const ownSize = node => {
+    const { width, height } = Classes.find(one => one.className === node.cls) ?? { width: 0, height: 0 };
+    return { width: number(node, "Width", width), height: number(node, "Height", height) };
+};
 const common = (a, b) => boxOf(Math.max(a.left, b.left), Math.max(a.top, b.top), Math.min(right(a), right(b)), Math.min(bottom(a), bottom(b)));
 
 /** The elements of a form's text, with where each is; nothing when it isn't well formed. */
@@ -96,13 +101,16 @@ export function layOut(form) {
             put(one, box, client);
             Object.assign(places.get(one), more);
         };
-        const size = one => ({ width: number(one, "Width", 80), height: number(one, "Height", 32) });
+        const size = ownSize;
 
         if (node.cls === "StackPanel") {
             const isAcross = node.attributes.Orientation === "Horizontal";
             let at = isAcross ? area.left : area.top;
             for (const one of node.children) {
-                child(one, { left: isAcross ? at : area.left, top: isAcross ? area.top : at, ...size(one) }, { isPlaced: true });
+                const { Width, Height } = one.attributes;
+                // with no size written across the stack, a control is as wide as the stack.
+                const stretched = isAcross ? !Height && { height: area.height } : !Width && { width: area.width };
+                child(one, { left: isAcross ? at : area.left, top: isAcross ? area.top : at, ...size(one), ...stretched }, { isPlaced: true });
                 at += (isAcross ? size(one).width : size(one).height) + number(node, "Spacing");
             }
         } else if (node.cls === "WrapPanel") {
@@ -221,10 +229,6 @@ function drop(nodes, container, rest, slot, boxes, at) {
     const before = [...container.children];
     for (const [index, node] of nodes.entries()) {
         const { attributes } = node;
-        if (attributes.Dock) {
-            // what the panel stretched keeps the size it was shown with.
-            Object.assign(attributes, { Width: String(boxes[index].width), Height: String(boxes[index].height) });
-        }
         for (const name of ["Left", "Top", "Dock", "Row", "Column"]) {
             delete attributes[name];
         }
@@ -243,8 +247,10 @@ function drop(nodes, container, rest, slot, boxes, at) {
     container.children = slot.isFree && nodes.every(node => isOwn.get(node)) ? before : [...rest.slice(0, index), ...nodes, ...rest.slice(index)];
 }
 
-function newNode(form, className) {
-    const { width, height } = Classes.find(one => one.className === className);
+// a new control, of the size the user drew or its class's own.
+function newNode(form, className, drawn = {}) {
+    const own = Classes.find(one => one.className === className);
+    const [width, height] = [drawn.width ?? own.width, drawn.height ?? own.height];
     const attributes = { Width: String(width), Height: String(height) };
     if (Panels.includes(className)) {
         return { cls: className, parent: null, children: [], attributes: { ...attributes, Padding: "8", ...(Stacking.includes(className) ? { Spacing: "8" } : {}) } };
@@ -277,7 +283,8 @@ function answerDrop({ text, container: into, controls, className }) {
     const slots = slotsOf(places, container, rest).map(slot => {
         const { zone, isFree = false, origin = null } = slot;
         if (isFree) {
-            return { slot: slot.slot, zone, isFree, origin, place: [], moves: [] };
+            const place = nodes.map((node, index) => ({ control: className ? null : controls[index], left: sizes[index].left, top: sizes[index].top, ...ownSize(node) }));
+            return { slot: slot.slot, zone, isFree, origin, place, moves: [] };
         }
         const trial = start();
         drop(trial.nodes, trial.container, trial.rest, slot, sizes, { left: 0, top: 0 });
@@ -321,10 +328,7 @@ function answerEdit({ text, action }) {
         case "add":
         case "move": {
             const container = find(form, action.container);
-            const nodes = action.kind === "add" ? [newNode(form, action.className)] : action.controls.map(id => find(form, id));
-            if (action.width && action.kind === "add") {
-                Object.assign(nodes[0].attributes, { Width: String(action.width), Height: String(action.height) });
-            }
+            const nodes = action.kind === "add" ? [newNode(form, action.className, action)] : action.controls.map(id => find(form, id));
             const rest = container.children.filter(node => !nodes.includes(node));
             const slots = slotsOf(places, container, rest);
             // with no slot, after the others: in a DockPanel, undocked.

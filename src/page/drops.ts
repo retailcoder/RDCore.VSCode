@@ -12,6 +12,8 @@ export interface Answer {
     readonly result: DropResult;
 }
 
+type Size = Pick<Bounds, "width" | "height">;
+
 /** One drag: the form as it was when it began, and what is dragged. */
 export interface Drag {
     readonly form: FormItself;
@@ -26,8 +28,6 @@ export interface Drag {
     readonly lead: number;
     /** Where the mouse was. */
     readonly from: Point;
-    /** The size of a new control the user drew; none for its class's own. */
-    readonly drawn?: { readonly width: number; readonly height: number };
 }
 
 /** What the platform was asked during a drag, by container (containerKey): nothing yet, or its answer. */
@@ -107,12 +107,33 @@ export function toAsk(drag: Drag, answers: Answers, point: Point): Container | u
     return container && !staysIn(drag, container) && !answers.has(containerKey(container)) ? container : undefined;
 }
 
-// the dragged boxes moved with the mouse, the lead on the grid that starts at an origin; without one, just under the mouse.
-function carriedTo({ starts, lead, from }: Drag, point: Point, origin: Point | undefined, grid: number): Bounds[] {
-    const { left, top } = starts[lead];
-    const to = { x: left + point.x - from.x, y: top + point.y - from.y };
+/** What holds the controls once they leave their panels, to ask about as the drag begins: the size they have there shows as soon as they are out. */
+export function toAskFirst({ controls, all, dragged, form }: Pick<Drag, "controls" | "all" | "dragged" | "form">): Container | undefined {
+    const placed = dragged.find(control => control.isPlaced);
+    return placed && (ancestorsOf(placed, all).find(container => !container.isPanel) ?? form);
+}
+
+// the dragged boxes moved with the mouse, the lead on the grid that starts at an origin; without one, just under the mouse. In another size, the mouse
+// holds the lead by the same part of it, and the others keep their distance.
+function carriedTo({ starts, lead, from }: Drag, point: Point, origin: Point | undefined, grid: number, sizes: readonly Size[] = starts): Bounds[] {
+    const { left, top, width, height } = starts[lead];
+    const to = {
+        x: point.x - (from.x - left) * (width > 0 ? sizes[lead].width / width : 1),
+        y: point.y - (from.y - top) * (height > 0 ? sizes[lead].height / height : 1),
+    };
     const [dx, dy] = origin ? [snap(to.x, origin.x, grid) - left, snap(to.y, origin.y, grid) - top] : [to.x - left, to.y - top];
-    return starts.map(box => ({ ...box, left: box.left + dx, top: box.top + dy }));
+    return starts.map((box, index) => ({ left: box.left + dx, top: box.top + dy, width: sizes[index].width, height: sizes[index].height }));
+}
+
+// the size of each dragged control where it is free: its panel's no more. It is the same in every free place, so any answer that has one tells it.
+function freeSizes({ starts }: Drag, answers: Answers): readonly Size[] | undefined {
+    for (const answer of answers.values()) {
+        const place = answer?.result.slots.find(slot => slot.isFree && slot.place.length === starts.length)?.place;
+        if (place) {
+            return place;
+        }
+    }
+    return undefined;
 }
 
 /** What to draw with the mouse at a point, or outside all that can be dropped on. */
@@ -124,7 +145,7 @@ export function planAt(drag: Drag, answers: Answers, point: Point, isOutside: bo
     }
 
     const free = (origin: Point) => {
-        const carried = carriedTo(drag, point, origin, grid);
+        const carried = carriedTo(drag, point, origin, grid, freeSizes(drag, answers));
         const { left, top } = carried[drag.lead];
         return { carried, at: { x: left - origin.x, y: top - origin.y }, place: carried, moves: [] };
     };
@@ -135,13 +156,13 @@ export function planAt(drag: Drag, answers: Answers, point: Point, isOutside: bo
         return { ...shown, ...(container.placesControls ? loose : free(originAt(container, point))) };
     }
 
-    const { problem, slots } = answer.result;
+    const { problem } = answer.result;
     const slot = problem === null ? slotAt(answer.result, point) : undefined;
     if (!slot) {
         return { ...shown, ...loose, isRefused: true, problem: problem ?? undefined };
     }
     return slot.isFree
-        ? { ...shown, ...free(slot.origin ? { x: slot.origin.left, y: slot.origin.top } : originAt(container, point)), cell: slots.length > 1 ? slot.zone : undefined }
+        ? { ...shown, ...free(slot.origin ? { x: slot.origin.left, y: slot.origin.top } : originAt(container, point)), cell: container.cells?.length ? slot.zone : undefined }
         : { ...shown, ...loose, place: slot.place, moves: slot.moves };
 }
 
@@ -174,8 +195,7 @@ export function releaseAt(drag: Drag, answers: Answers, point: Point, isOutside:
     const [left, top] = [Math.min(...landing.map(box => box.left)), Math.min(...landing.map(box => box.top))];
     const action: EditAction = drag.tool
         ? {
-            kind: "add", className: drag.tool.className, container: control, page, slot: slot!.slot, left, top,
-            width: drag.drawn?.width ?? null, height: drag.drawn?.height ?? null,
+            kind: "add", className: drag.tool.className, container: control, page, slot: slot!.slot, left, top, width: null, height: null,
         }
         : { kind: "move", controls: drag.dragged.map(one => one.control), container: control, page, slot: slot!.slot, left, top };
     return { kind: "send", action, version: answer!.version, landing };

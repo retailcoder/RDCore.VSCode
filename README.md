@@ -153,6 +153,7 @@ A `StackPanel`, a `WrapPanel`, a `DockPanel` and a `GridPanel` place the control
 
 - **While you drag:** the container under the pointer is outlined, with the place the control lands in. Dashed outlines show where the other controls go. In a very full panel, only the place is shown.
 - **Letting go** puts the control there, even when the outlines haven't come yet. Esc puts everything back, and so does a change of the form's text.
+- **New controls:** drag a tool into a panel, or click the tool and then the panel, and the control goes in it. Draw the control over a panel, and it goes on top, in what holds the panel, where and as large as you drew it. Drag it to put it in the panel.
 - **Free places:** in a cell of a `GridPanel` and in the middle of a `DockPanel`, the control goes where you drop it, along the grid.
 - **A container that can't hold a control** has a red outline, and the reason is beside the pointer.
 - **Selecting a panel:** click its border, or press Alt+Up to select what holds the selection. A panel without a name is in the list by its class and its first controls, such as `(StackPanel: cmdOK, cmdCancel, …)`.

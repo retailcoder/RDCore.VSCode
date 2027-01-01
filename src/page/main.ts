@@ -56,6 +56,8 @@ export class Page {
     canLayOut = false;
     /** The version of the text the picture shows. */
     shownVersion = 0;
+    // the last edit's refusal, and the version of the text it was for.
+    private refused: { version: number; problem: string } | undefined;
     /** Whether an action that puts controls elsewhere, adds or removes some is on its way, or its picture is. */
     isRearranging = false;
     /** Whether each control's turn in the order of the Tab key is shown beside it. */
@@ -379,6 +381,7 @@ export class Page {
             this.properties.hold(false);
         }
         this.newest = Math.max(this.newest, version);
+        this.refused = problem ? { version, problem } : undefined;
         if (problem) {
             this.controls = this.drawn;
             this.all = byKey(this.controls);
@@ -435,9 +438,10 @@ export class Page {
     }
 
     private show({ version, panelsFrom, result }: NonNullable<Page["waiting"]>): void {
-        this.arranged();
+        this.isRearranging = false;
         this.pictureProblem = result.problem;
-        this.say(result.problem);
+        // the picture of the text an edit was refused for doesn't take the reason away.
+        this.say(result.problem ?? (this.refused && version <= this.refused.version ? this.refused.problem : null));
         const take = this.keptErrors.draw();
         keep(this.errors, result.errors.map(({ range, message }) => {
             const text = format(strings.errorAt, range.start.line + 1, message);
@@ -454,6 +458,7 @@ export class Page {
 
         // a document that can't be drawn keeps the last picture, with the sentence above it.
         if (!result.picture) {
+            this.arranged();
             return;
         }
 
@@ -467,6 +472,7 @@ export class Page {
         this.surface.style.width = `${width}px`;
         this.surface.style.height = `${height}px`;
         this.surface.hidden = false;
+        this.editing.dropping.settledWith(this.image);
         const first = this.drawnForm === undefined;
         this.form = this.drawnForm = result.controls.find(control => control.control === null);
         this.controls = this.drawn = controlsOn(result.controls);

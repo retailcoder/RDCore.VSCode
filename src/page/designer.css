@@ -33,7 +33,7 @@ body.vscode-high-contrast .toolbar button[aria-pressed="true"], body.vscode-high
 .link { padding: 0; color: var(--vscode-textLink-foreground); background: none; border: 0; text-align: start; cursor: pointer; }
 
 .body { display: flex; flex: 1; min-height: 0; }
-.canvas { flex: 1; min-width: 0; padding: 16px; overflow: auto; }
+.canvas { position: relative; flex: 1; min-width: 0; padding: 16px; overflow: auto; }
 .surface { position: relative; outline: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder)); user-select: none; }
 .surface.selected { outline: 2px solid var(--vscode-focusBorder); }
 .surface img { display: block; }
@@ -165,8 +165,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(:is(.property, .
 .making-room { border: 1px dashed var(--vscode-focusBorder); }
 .placing .box.carried { opacity: .5; }
 .placing .handles { visibility: hidden; }
+body:has(.placing) .ghost { opacity: .5; }
 body.refusing { cursor: not-allowed; }
-.measure.refused { border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-editorHoverWidget-border)); }
+.measure.refused { width: max-content; max-width: 260px; white-space: normal; border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-editorHoverWidget-border)); }
 .handles { position: absolute; z-index: 3; pointer-events: none; }
 .handle { position: absolute; width: 8px; height: 8px; margin: -4px; background: var(--vscode-editor-background); border: 1px solid var(--vscode-focusBorder); pointer-events: auto; touch-action: none; }
 .drawing .handle { pointer-events: none; }

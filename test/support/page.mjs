@@ -70,6 +70,10 @@ class Element extends Target {
     hidden = false;
     scrollTop = 0;
     offsetWidth = 0;
+    scrollLeft = 0;
+    offsetLeft = 0;
+    /** A picture is there at once. */
+    async decode() {}
     offsetHeight = 0;
     clientWidth = 0;
     scrollWidth = 0;

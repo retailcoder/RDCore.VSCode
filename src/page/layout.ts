@@ -193,6 +193,12 @@ export function containerAt(controls: readonly FormControl[], point: Point): For
     return controls.findLast(control => control.isShown && control.isContainer && has(control.bounds, point));
 }
 
+/** What a control drawn from a point is put in: the front container there, or the first around it that is no panel. It lies over the panels it is drawn on. */
+export function drawnIn(controls: readonly FormControl[], all: ReadonlyMap<string, FormControl>, point: Point): FormControl | undefined {
+    const front = containerAt(controls, point);
+    return front && [front, ...ancestorsOf(front, all)].find(control => !control.isPanel);
+}
+
 /** The shown controls a box touches. */
 export function touched(controls: readonly FormControl[], box: Bounds): FormControl[] {
     return controls.filter(({ isShown, bounds }) => isShown

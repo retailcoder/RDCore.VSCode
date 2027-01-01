@@ -48,6 +48,13 @@ fs.copyFileSync(new URL("Panels.xaml", import.meta.url), path.join(project, "Pan
 fs.writeFileSync(path.join(project, "Panels.rdform"), "Option Explicit\n");
 fs.writeFileSync(path.join(project, ".vscode/settings.json"), JSON.stringify({ "workbench.editorAssociations": { "*.xaml": "rdcore.formDesigner" }, "workbench.startupEditor": "none" }, null, 2));
 
+// a new user's VS Code, with nothing beside the form.
+const user = path.join(here, "user", "User");
+fs.mkdirSync(user, { recursive: true });
+fs.writeFileSync(path.join(user, "settings.json"), JSON.stringify({
+    "chat.disableAIFeatures": true, "workbench.secondarySideBar.defaultVisibility": "hidden", "git.enabled": false, "telemetry.telemetryLevel": "off",
+}, null, 2));
+
 const programs = process.platform === "win32"
     ? [path.join(process.env.LOCALAPPDATA ?? "", "Programs/Microsoft VS Code/Code.exe"), path.join(process.env.ProgramFiles ?? "", "Microsoft VS Code/Code.exe")]
     : process.platform === "darwin" ? ["/Applications/Visual Studio Code.app/Contents/MacOS/Electron"] : ["/usr/share/code/code", "/usr/bin/code"];
