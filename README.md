@@ -126,6 +126,7 @@ RDCore v0.8.0-alpha or later adds an icon for each control in the toolbox, and w
 
 - **Selecting:** click a control, or pick it in the list. The list also has the controls of a page that isn't shown, and picking one shows its page.
 - **The text beside it:** **Open the Form's Text Beside** shows the document's text next to the picture. A change in one shows in the other, and so does the control you select.
+- **The code:** F7 in the designer goes to the form's `.rdform`, and Shift+F7 in that code opens the designer, or brings it to the front. To change either key, open VS Code's **Keyboard Shortcuts** (Ctrl+K Ctrl+S) and search for `RDCore`.
 - **Panels:** drag the border of the toolbox or of the properties to resize it, or move it with the arrow keys, Home and End. A narrow toolbox shows its icons only, and so do the tabs of the properties when their names don't fit. On a narrow editor, the panels shrink before the drawing does.
 - **Properties:** the **By category** tab has them in groups, and the **A to Z** tab in one list. The name is shown as **(Name)**, and comes first, as in the VBE and VB6.
 - **Colors:** the arrow of a color property, a click in it or Alt+Down lists the system colors, and typing filters them. You can also type a color, such as `#336699`, or click the square before the value to pick one. The square of a system color is empty, with a line across.

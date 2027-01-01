@@ -218,6 +218,16 @@ class Element extends Target {
         this.fire("focus", { bubbles: false });
         this.fire("focusin");
     }
+    blur() {
+        const { document } = this;
+        if (document.activeElement !== this) {
+            return;
+        }
+        this.commit?.();
+        document.activeElement = document.body;
+        this.fire("blur", { bubbles: false });
+        this.fire("focusout");
+    }
     getBoundingClientRect() {
         return { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
     }

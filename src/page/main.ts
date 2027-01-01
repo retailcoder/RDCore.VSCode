@@ -640,6 +640,16 @@ page.surface.addEventListener("keydown", event => {
 
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
+        case "commit": {
+            // a text field enters what it has as it loses the focus, which it gets back.
+            const field = document.activeElement;
+            if (field instanceof HTMLInputElement) {
+                field.blur();
+                field.focus();
+            }
+            page.post({ type: "committed" });
+            break;
+        }
         case "platform":
             page.editing.enable(data.canEdit, data.canCode);
             page.properties.enable(data.canEdit, data.canCode);
