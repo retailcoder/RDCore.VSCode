@@ -270,6 +270,36 @@ test("a drag let go before its turn captures no pointer, which a browser refuses
     assert.equal(edits(designer).length, 3);
 });
 
+test("a change that can't be sent is said, and the next picture shows all the same", async () => {
+    const value = (name, text) => async ({ page, settle }) => {
+        page.fill(name, text);
+        page.key("Enter");
+        await settle();
+    };
+    const drop = async designer => {
+        await designer.drag("cmdFree", [190, 60]);
+        await designer.letGo();
+    };
+    // let go before the platform says where it goes: it is sent once it does.
+    const heldDrop = async designer => {
+        designer.hold("drop");
+        await drop(designer);
+        await designer.release("drop");
+    };
+    for (const [what, type, act] of [["a tap", "edit", tap], ["a value", "edit", value("Width", "120")], ["a drop", "edit", drop], ["a held drop", "edit", heldDrop], ["a rename", "rename", value("Name", "cmdNew")]]) {
+        const designer = await open();
+        const { page } = designer;
+        page.click(page.box("cmdFree"));
+        await designer.settle();
+        page.breakPost(type);
+        await act(designer);
+        assert.deepEqual([designer.said(), edits(designer).length, page.all(".carried").length, designer.at("cmdFree")], ["actionFailed", 0, 0, [16, 152]], what);
+        designer.text = designer.text.replace('Left="16" Top="152"', 'Left="24" Top="160"');
+        await designer.settle();
+        assert.deepEqual(designer.at("cmdFree"), [24, 160], what);
+    }
+});
+
 test("an action that fails in the page is said, and what comes after it is done", async () => {
     const designer = await open();
     const { page } = designer;
