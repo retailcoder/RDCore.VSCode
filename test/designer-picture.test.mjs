@@ -64,6 +64,8 @@ const nexts = {
     "a tool": dropTool,
 };
 const ofTheSeen = ["a resize", "a property"];
+// what can't be compared: after a tool, those go to another control, and a value that isn't entered has nothing to undo yet.
+const isLeftOut = (change, next) => (change === "a tool dropped" && ofTheSeen.includes(next)) || (change === "a value typed and not entered" && next.startsWith("an Undo"));
 
 /** The text once the user has done one thing after the other: the answers held come after the second, or nothing is held. */
 async function textAfter(version, { before, does, asIf = does }, next, held, isOn) {
@@ -86,7 +88,7 @@ async function textAfter(version, { before, does, asIf = does }, next, held, isO
 for (const version of [3, 5]) {
     for (const [change, one] of Object.entries(changes).filter(([, { versions }]) => versions?.includes(version) ?? true)) {
         test(`what is done right after ${change} ends as with its picture there, on a platform of version ${version}`, async () => {
-            for (const [name, next] of Object.entries(nexts).filter(([name]) => change !== "a tool dropped" || !ofTheSeen.includes(name))) {
+            for (const [name, next] of Object.entries(nexts).filter(([name]) => !isLeftOut(change, name))) {
                 const expected = await textAfter(version, one, next, [], name);
                 assert.notEqual(expected.after, expected.between, name);
                 // an Undo while an edit is on its way is of the text before it.
@@ -227,7 +229,8 @@ test("what waits is done before the user leaves for the code", async () => {
 
 test("a control that the text has no more is said to be gone, by a drag and by Delete", async () => {
     for (const next of [dragTo("cmdFree", Spots.drag), pressDelete]) {
-        const designer = await open();
+        // the properties of the control that is gone aren't answered with a problem, so that what is said is the designer's own.
+        const designer = await open((method, request) => (method.endsWith("properties") && !request.text.includes("cmdFree") ? { properties: [], problem: null } : answer(method, request)));
         await select("cmdFree")(designer);
         await designer.settle();
         designer.hold("show");
@@ -235,8 +238,7 @@ test("a control that the text has no more is said to be gone, by a drag and by D
         designer.text = without;
         await next(designer);
         await designer.release("show");
-        assert.ok(designer.said());
-        assert.deepEqual([designer.text, waits(designer)], [without, ["", false]]);
+        assert.deepEqual([designer.text, designer.said(), waits(designer)], [without, "textChanged", ["", false]]);
     }
 });
 
@@ -250,4 +252,33 @@ test("arrow keys held down as the text changes put the control back, and say so"
     designer.page.keyUp();
     await designer.settle();
     assert.deepEqual([designer.text, designer.at("cmdFree"), designer.said()], [other, [16, 152], "textChanged"]);
+});
+
+test("a picture overtaken by each of several changes of the text is no failure: a drag waits for the one of the last", async () => {
+    let changes = 0;
+    const designer = await open((method, request) => {
+        if (method.endsWith("show") && changes > 0) {
+            changes--;
+            designer.text = designer.text.replace(/Caption="Free\d*"/, `Caption="Free${changes}"`);
+            throw Object.assign(new Error("overtaken"), { code: -32801 });
+        }
+        return answer(method, request);
+    });
+    changes = 4;
+    designer.hold("show");
+    designer.text = text.replace("Top=\"152\"", "Top=\"160\"");
+    await dragTo("cmdFree", Spots.drag)(designer);
+    await designer.release("show");
+    assert.match(designer.text, /Caption="Free0" Left="40" Top="200"/);
+});
+
+test("steps begun while the browser has yet to show a drop's picture stay drawn", async () => {
+    const designer = await open();
+    let show;
+    designer.page.one(".surface").querySelector("img").decode = () => new Promise(resolve => (show = resolve));
+    await dragTo("cmdOK", [40, 160])(designer);
+    await designer.key("ArrowRight");
+    show();
+    await designer.settle();
+    assert.deepEqual(designer.at("cmdOK"), [48, 160]);
 });
