@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-const { byKey, containerAt, movable, moved, originOf, resized, step, touched, withMoves } = createRequire(import.meta.url)("../out/layout.js");
+const { byKey, containerAt, heldAt, movable, moved, originOf, resized, step, touched, withMoves } = createRequire(import.meta.url)("../out/layout.js");
 
 const id = name => ({ name, index: null });
 const box = (left, top, width, height) => ({ left, top, width, height });
@@ -29,6 +29,13 @@ test("a drag puts the control under the mouse on its container's grid, and the o
 test("without the grid, a drag moves by whole pixels, even a control that isn't at one", () => {
     const at = control("lbl", box(10.4, 7, 253.5, 17));
     assert.deepEqual(moved(at, [at], { x: 5, y: 0 }, { x: 0, y: 0 }, 1)[0], { control: id("lbl"), ...box(15, 7, 253.5, 17) });
+});
+
+test("a box is held by the same part of it where it is now", () => {
+    assert.deepEqual(heldAt(box(184, 64, 96, 32), box(16, 152, 96, 32), { x: 194, y: 74 }), { x: 26, y: 162 });
+    assert.deepEqual(heldAt(box(0, 0, 100, 40), box(200, 100, 50, 80), { x: 50, y: 10 }), { x: 225, y: 120 });
+    // a line has no height to be held by a part of.
+    assert.deepEqual(heldAt(box(0, 0, 100, 0), box(200, 100, 50, 0), { x: 50, y: 0 }), { x: 225, y: 100 });
 });
 
 test("a handle moves its own sides, and the size of a side it doesn't hold keeps its decimals", () => {

@@ -1,7 +1,7 @@
 // What a control of a form is called. The text's name for it changes, by a rename and by its Undo, while the page's selections, drags and requests go on;
 // so the page has a key for each control, which never changes, and the editor turns keys into names as it asks the platform, and names into keys as it
 // answers the page. No VS Code API here, so the tests run the very same code.
-import { type AboutControls, type ControlId, type FormControl, type ShowResult, keyOf, withControls } from "./designer";
+import { type AboutControls, type ControlId, type DropResult, type FormControl, type Move, type ShowResult, isPanelId, keyOf, withControls } from "./designer";
 
 /** The keys and the names of one document's controls. A key is the name the control was first seen with: until something is renamed, they are the same. */
 export class Names {
@@ -22,7 +22,12 @@ export class Names {
     }
 
     /** The key of the control that has a name in the text as it is now. */
-    keyFor({ name, index }: ControlId): ControlId {
+    keyFor(control: ControlId): ControlId {
+        // a panel without a name has nothing to rename.
+        if (isPanelId(control)) {
+            return control;
+        }
+        const { name, index } = control;
         for (const [key, now] of this.renamed) {
             if (now === name) {
                 return { name: key, index };
@@ -44,8 +49,14 @@ export class Names {
     /** The controls of a picture, for the page: with their keys, and their names to show. */
     shown(controls: ShowResult["controls"]): ShowResult["controls"] {
         return controls.map(control => control.control === null ? control : {
-            ...control, control: this.keyFor(control.control), parent: control.parent && this.keyFor(control.parent), title: keyOf(control.control),
+            ...control, control: this.keyFor(control.control), parent: control.parent && this.keyFor(control.parent), title: control.label ?? keyOf(control.control),
         } satisfies FormControl);
+    }
+
+    /** The slots of a container, for the page. */
+    slots(result: DropResult): DropResult {
+        const keyed = (moves: readonly Move[]) => moves.map(move => ({ ...move, control: move.control && this.keyFor(move.control) }));
+        return { ...result, slots: result.slots.map(slot => ({ ...slot, place: keyed(slot.place), moves: keyed(slot.moves) })) };
     }
 
     /** An edit about to be applied to a text renames a control: it has its new name from the moment the text changes. */

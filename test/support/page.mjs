@@ -74,6 +74,18 @@ class Element extends Target {
     hidden = false;
     scrollTop = 0;
     offsetWidth = 0;
+    scrollLeft = 0;
+    offsetLeft = 0;
+    /** A picture is there at once. */
+    async decode() {}
+    /** A copy, as far as a test sees one. */
+    cloneNode() {
+        return new Element(this.document, this.tagName);
+    }
+    /** Nothing is drawn here. */
+    getContext() {
+        return { drawImage() {} };
+    }
     offsetHeight = 0;
     clientWidth = 0;
     scrollWidth = 0;
@@ -345,9 +357,9 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
     const strings = document.createElement("script");
     strings.setAttribute("id", "strings");
     strings.textContent = JSON.stringify(Object.fromEntries(["form", "controls", "control", "page", "properties", "severalControls", "severalValues", "notShown", "drawing",
-        "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "showGrid", "delete", "reset", "keys", "codeKeys", "toolboxWidth", "propertiesWidth", "byCategory", "byName", "events", "oneControl", "goToHandler", "writeHandler", "defaultEvent", "defaultSpoken", "handled",
+        "errorAt", "errors", "designer", "toolbox", "toolHint", "snap", "showGrid", "delete", "reset", "keys", "codeKeys", "layoutKeys", "toolboxWidth", "propertiesWidth", "byCategory", "byName", "events", "oneControl", "goToHandler", "writeHandler", "defaultEvent", "defaultSpoken", "handled",
         "fontOf", "changeFont", "colorOf", "pickColor", "choicesOf", "fontName", "fontSize", "bold", "italic", "underline", "strikethrough", "sample", "ok", "cancel", "tabOrder", "tabStop", "renamingForm",
-        "itemsOf", "editItems", "itemNumber", "newItem", "cellOf", "newCell", "moveUp", "moveDown", "deleteItem", "moveUpTip", "moveDownTip", "deleteItemTip", "itemCommands", "copyRows", "itemKeys"].map(key => [key, key])));
+        "itemsOf", "editItems", "itemNumber", "newItem", "cellOf", "newCell", "moveUp", "moveDown", "deleteItem", "moveUpTip", "moveDownTip", "deleteItemTip", "itemCommands", "copyRows", "itemKeys", "waiting"].map(key => [key, key])));
     document.body.append(strings);
 
     const posted = [];
@@ -424,9 +436,9 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
             return kept;
         },
         /** The mouse, with its button down since `press`, is this far from there. */
-        moveTo(x, y) {
+        moveTo(x, y, init = {}) {
             at = { clientX: x, clientY: y };
-            pressed.fire("pointermove", at);
+            (pressed ?? document.body).fire("pointermove", { buttons: 1, ...at, ...init });
         },
         /** VS Code gives the page the keyboard. */
         takeFocus() {

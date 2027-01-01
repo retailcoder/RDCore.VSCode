@@ -7,6 +7,7 @@ import {
     type AboutControls,
     type ControlId,
     type DesignerItems,
+    type DropResult,
     type EditAction,
     type EditResult,
     type EventsResult,
@@ -23,10 +24,12 @@ import {
     type ToPage,
     type ToolboxResult,
     DefaultPanels,
+    DropMethod,
     EditMethod,
     CodeVersion,
     EditingVersion,
     EventsMethod,
+    LayoutVersion,
     NameProperty,
     PreviewVersion,
     PropertiesMethod,
@@ -34,8 +37,11 @@ import {
     ToolboxMethod,
     controlAt,
     controlsOn,
+    isPanelId,
+    keepsPanels,
     keyOf,
     movedTo,
+    namesPanel,
     otherHalf,
     withFold,
     withPage,
@@ -362,6 +368,10 @@ class RenamedForms implements vscode.Disposable {
     }
 }
 
+function changing(): string {
+    return vscode.l10n.t("The form's text was changing at the same time. Try again.");
+}
+
 // a platform registers only the requests it answers: one it doesn't know is a later platform's.
 function problemOf(error: unknown): string {
     return (error as { code?: unknown }).code === ErrorCodes.MethodNotFound
@@ -405,6 +415,9 @@ class Designer {
     private selectionTold = false;
     private controls: readonly FormControl[] = [];
     private controlsVersion = -1;
+    // the version of the text since which the panels without a name have had their numbers, and whether a change under way leaves them theirs.
+    private panelsFrom = 0;
+    private keepingPanels = false;
     private scale = 1;
     // the tab this designer's page shows, which another designer may have made a different one of the remembered one.
     private tab: PanelTab = DefaultPanels.tab;
@@ -442,6 +455,7 @@ class Designer {
                 }
                 if (event.document === this.document) {
                     this.names.changed(this.document.getText());
+                    this.forgetPanels();
                     this.refresh();
                 } else if (event.document.uri.toString() === this.form.moduleUri) {
                     this.listing.ask();
@@ -469,6 +483,15 @@ class Designer {
             new vscode.RelativePattern(vscode.Uri.joinPath(module, ".."), module.path.slice(module.path.lastIndexOf("/") + 1)));
         const changed = () => this.listing.ask();
         return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
+    }
+
+    // a panel's number, and a slot's, are good for one text: the page gives up a drag, and what was selected by its number isn't any more.
+    private forgetPanels(): void {
+        if (!this.keepingPanels) {
+            this.panelsFrom = this.version;
+            this.selection = this.selection.filter(control => !isPanelId(control));
+            this.post({ type: "changed" });
+        }
     }
 
     get uri(): vscode.Uri {
@@ -548,7 +571,10 @@ class Designer {
                 this.entered();
                 break;
             case "edit":
-                this.act(() => this.edit(message.id, message.action, message.was));
+                this.act(() => this.edit(message.id, message.action, message.version, message.was));
+                break;
+            case "drop":
+                await this.findSlots(message);
                 break;
             case "rename":
                 this.act(() => this.renameInList(message.id, message.control, message.newName));
@@ -607,6 +633,11 @@ class Designer {
         return canCodeOn(this.platform);
     }
 
+    private get canLayOut(): boolean {
+        const version = this.platform.version();
+        return typeof version === "number" && version >= LayoutVersion;
+    }
+
     private get form(): Form {
         const module = this.document.uri.with({ path: otherHalf(this.document.uri.path) ?? this.document.uri.path });
         return { uri: this.document.uri.toString(), moduleUri: module.toString(), text: () => this.document.getText() };
@@ -629,7 +660,7 @@ class Designer {
         return this.platform.request<T>(method, this.names.asked(params));
     }
 
-    private requestOfText<T>(method: string, params: AboutControls & { readonly scale?: number }): Promise<T> {
+    private requestOfText<T>(method: string, params: AboutControls & { readonly scale?: number; readonly designerVersion?: number }): Promise<T> {
         return this.request<T>(method, { uri: this.document.uri.toString(), text: this.document.getText(), ...params } as AboutControls);
     }
 
@@ -678,29 +709,29 @@ class Designer {
 
     // tells the page what the platform does, and what its toolbox has.
     private announce(): void {
-        const { canEdit, canCode } = this;
+        const { canEdit, canCode, canLayOut } = this;
         if (!this.ready) {
             return;
         }
 
         this.tab = this.panels.tab;
         this.post({ type: "panels", panels: this.panels });
-        this.post({ type: "platform", canEdit, canCode });
+        this.post({ type: "platform", canEdit, canCode, canLayOut });
         this.post({ type: "folded", groups: this.folded });
         if (canEdit) {
             this.act(async () => {
-                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, {});
+                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, { designerVersion: LayoutVersion });
                 this.post({ type: "toolbox", classes });
             });
         }
     }
 
     // the page is always answered: it shows no new picture until it is.
-    private async edit(id: number, action: EditAction, was?: DesignerItems): Promise<void> {
+    private async edit(id: number, action: EditAction, version?: number, was?: DesignerItems): Promise<void> {
         let select: readonly ControlId[] = [];
         let problem: string | null;
         try {
-            ({ select, problem } = was && action.kind === "set" ? await this.changeItems(action, was) : await this.change(action));
+            ({ select, problem } = was && action.kind === "set" ? await this.changeItems(action, was) : await this.change(action, version));
         } catch (error) {
             this.platform.log(`The form designer's edit failed: ${(error as Error).message}`);
             problem = problemOf(error);
@@ -714,17 +745,41 @@ class Designer {
         }
     }
 
-    private async change(action: EditAction): Promise<{ select: readonly ControlId[]; problem: string | null }> {
-        // an answer to a text that changed meanwhile, by typing beside the designer, is asked again.
-        for (let attempt = 0; attempt < 3; attempt++) {
+    // where the page's controls can go in a container, in the text as what the user did before the drag leaves it. The page is always answered.
+    private async findSlots({ id, version, container, page, controls, className }: FromPage & { readonly type: "drop" }): Promise<void> {
+        await this.acting;
+        const asked = this.version;
+        let result: DropResult;
+        try {
+            result = version < this.panelsFrom && namesPanel({ container, controls })
+                ? { slots: [], problem: changing() }
+                : this.names.slots(await this.requestOfText<DropResult>(DropMethod, {
+                    designerVersion: LayoutVersion, container, page, controls, className, scale: this.scale, pages: this.pages,
+                } as AboutControls));
+        } catch (error) {
+            this.platform.log(`The form designer couldn't ask where controls go: ${(error as Error).message}`);
+            result = { slots: [], problem: (error as { code?: unknown }).code === LSPErrorCodes.ContentModified ? changing() : problemOf(error) };
+        }
+        this.post({ type: "slots", id, version: asked, result });
+    }
+
+    // whether an action names a slot, or a panel, by the number it had in another text.
+    private isStale(action: EditAction, read: number): boolean {
+        const slot = action.kind === "add" || action.kind === "move" ? action.slot : null;
+        return (typeof slot === "number" && read !== this.version) || (read < this.panelsFrom && namesPanel({ action }));
+    }
+
+    private async change(action: EditAction, read = this.version): Promise<{ select: readonly ControlId[]; problem: string | null }> {
+        // an answer to a text that changed meanwhile, by typing beside the designer, is asked again, unless the action's numbers were for that text.
+        for (let attempt = 0; attempt < 3 && !this.isStale(action, read); attempt++) {
             const { version } = this.document;
             const result = await this.requestOfText<EditResult>(EditMethod, { action });
             if (this.document.version !== version) {
                 continue;
             }
-            return this.apply(result);
+            return this.apply(action, result);
         }
-        return this.changing();
+        return { select: [], problem: changing() };
     }
 
     // the items a dialog sets are numbered as it read them: they go only to a text that still has those items, and are never sent again by themselves.
@@ -742,25 +797,26 @@ class Designer {
             };
         }
         if (this.document.version !== version) {
-            return this.changing();
+            return { select: [], problem: changing() };
         }
         const result = await this.requestOfText<EditResult>(EditMethod, { action });
-        return this.document.version === version ? this.apply(result) : this.changing();
-    }
-
-    private changing(): { select: readonly ControlId[]; problem: string } {
-        return { select: [], problem: vscode.l10n.t("The form's text was changing at the same time. Try again.") };
+        return this.document.version === version ? this.apply(action, result) : { select: [], problem: changing() };
     }
 
     // one answer is one edit of the text, and one Undo.
-    private async apply(result: EditResult): Promise<{ select: readonly ControlId[]; problem: string | null }> {
+    private async apply(action: EditAction, result: EditResult): Promise<{ select: readonly ControlId[]; problem: string | null }> {
         if (result.problem !== null || result.edits.length === 0) {
             return result;
         }
 
         const edit = new vscode.WorkspaceEdit();
         edit.set(this.document.uri, result.edits.map(({ range, newText }) => vscode.TextEdit.replace(rangeOf(range), newText)));
-        return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text. Try again.") };
+        this.keepingPanels = keepsPanels(action);
+        try {
+            return (await vscode.workspace.applyEdit(edit)) ? result : { select: [], problem: vscode.l10n.t("VS Code didn't change the form's text. Try again.") };
+        } finally {
+            this.keepingPanels = false;
+        }
     }
 
     // a rename typed on the properties' Name line: the page is answered as for an edit.
@@ -853,7 +909,7 @@ class Designer {
 
         const { version } = this;
         const { state } = this.names;
-        const result = await this.requestOfText<ShowResult>(ShowMethod, { scale: this.scale, pages: this.pages });
+        const result = await this.requestOfText<ShowResult>(ShowMethod, { designerVersion: LayoutVersion, scale: this.scale, pages: this.pages });
         // a control has another name since: the picture of the text that has it follows.
         if (this.names.state !== state) {
             return;
@@ -861,7 +917,7 @@ class Designer {
         const controls = this.names.shown(result.controls);
         this.controls = controlsOn(controls);
         this.controlsVersion = version;
-        this.post({ type: "shown", version, result: { ...result, controls } });
+        this.post({ type: "shown", version, panelsFrom: this.panelsFrom, result: { ...result, controls } });
     }
 
     private async describe(): Promise<void> {
@@ -1012,6 +1068,7 @@ function pageStrings(): PageStrings {
         reset: vscode.l10n.t("Reset {0} to its default"),
         keys: vscode.l10n.t("Tab goes to the next control, the arrow keys move the selection, Shift and an arrow key resize it, Delete removes it, and Escape goes to the list of controls."),
         codeKeys: vscode.l10n.t("Enter or a double-click goes to the control's code, and F2 renames it."),
+        layoutKeys: vscode.l10n.t("In a panel that places its controls, the arrow keys move the selection to the next place. Alt and the up arrow select what holds the selection."),
         toolboxWidth: vscode.l10n.t("Width of the toolbox"),
         propertiesWidth: vscode.l10n.t("Width of the properties"),
         byCategory: vscode.l10n.t("By category"),
@@ -1055,5 +1112,6 @@ function pageStrings(): PageStrings {
         tabOrder: vscode.l10n.t("Tab order"),
         tabStop: vscode.l10n.t("tab order {0}"),
         renamingForm: vscode.l10n.t("Renaming the form…"),
+        waiting: vscode.l10n.t("Waiting for the platform. Try again when the form is up to date."),
     };
 }
