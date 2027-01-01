@@ -97,8 +97,8 @@ test("a copy never takes the place of a file, and the same file is not copied tw
     for (const [there, written, files] of [
         // another picture of that name, in any letter case.
         [{ "/lab/assets/Logo.png": "other" }, "assets/logo-2.png", { "/lab/assets/Logo.png": "other", "/lab/assets/logo-2.png": "logo" }],
-        // a link, whatever it leads to.
-        [{ "/lab/assets/logo.png": "link" }, "assets/logo-2.png", { "/lab/assets/logo.png": "link", "/lab/assets/logo-2.png": "logo" }],
+        // a link, also one that leads to the same picture.
+        [{ "/home/logo.png": "link", "/lab/assets/logo.png": "link" }, "assets/logo-2.png", { "/lab/assets/logo.png": "link", "/lab/assets/logo-2.png": "link" }],
         [{ "/lab/assets/Logo.png": "logo" }, "assets/Logo.png", { "/lab/assets/Logo.png": "logo" }],
         [{ "/lab/assets/logo.png": "other", "/lab/assets/logo-2.png": "logo" }, "assets/logo-2.png", { "/lab/assets/logo.png": "other", "/lab/assets/logo-2.png": "logo" }],
     ]) {
