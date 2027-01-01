@@ -802,7 +802,8 @@ export class Page {
         this.drawList();
         const { toSelect } = this;
         this.toSelect = undefined;
-        const isOther = toSelect !== undefined && (toSelect.length !== this.selection.length || toSelect.some(key => !this.selection.includes(key)));
+        // a panel without a name may have got the number back that it had, which says nothing by itself.
+        const isOther = toSelect !== undefined && (toSelect.length !== kept.length || toSelect.some(key => !kept.includes(key)));
         if (toSelect?.length && isOther && !this.properties.isTyping && toSelect.every(key => this.all.has(key))) {
             this.choose(toSelect, { focus: !this.side.contains(document.activeElement), isByUser: false });
         } else if (kept.length !== this.selection.length || (first && kept.length > 0)) {

@@ -209,7 +209,8 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
                 select = action.controls;
             } else if (action.kind === "set") {
                 for (const one of action.controls.length ? action.controls.map(control => find(form, control)) : [form]) {
-                    one[action.property.toLowerCase()] = action.value;
+                    const name = action.property.toLowerCase();
+                    one[name] = typeof one[name] === "number" ? Number(action.value) : action.value;
                 }
                 select = action.controls;
             } else if (action.kind === "delete") {
