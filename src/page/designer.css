@@ -167,6 +167,10 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(:is(.property, .
 /* a panel that makes room: under the dragged boxes and the outlines, over the picture. */
 .room { position: absolute; z-index: 1; overflow: hidden; pointer-events: none; }
 .room > * { position: absolute; }
+/* only the controls that make room slide, from where they are, and never what is under the mouse. */
+.piece { transition: transform 110ms ease-out; }
+.vscode-reduce-motion .piece { transition: none; }
+@media (prefers-reduced-motion: reduce) { .piece { transition: none; } }
 .making-room { border: 1px dashed var(--vscode-focusBorder); }
 .placing .box.carried { opacity: .5; }
 .placing .handles { visibility: hidden; }

@@ -1,7 +1,8 @@
 // npm run try-designer: opens the form designer in a VS Code window of its own, on a form with the four panels, over the stand-in (platform.mjs) in place
 // of a platform. Your own VS Code, its settings and its extensions aren't touched. Everything it makes is in out/try-designer.
 //
-// node test/standin/open.mjs [--drop <ms>] [--edit <ms>] [--show <ms>] [--port <n>]
+// node test/standin/open.mjs [--no-slide] [--drop <ms>] [--edit <ms>] [--show <ms>] [--port <n>]
+// With --no-slide, the controls that make room are there at once, in a window of its own, to compare the two.
 // How long the platform takes to say where controls can go (80), to make an edit (60) and to draw the form (120). A long --drop, such as 1500, shows what
 // happens when you let go before the answer. --port opens VS Code's debugging port, for a script that drives the window.
 import * as esbuild from "esbuild";
@@ -11,7 +12,8 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const here = path.join(root, "out", "try-designer");
+const slides = !process.argv.includes("--no-slide");
+const here = path.join(root, "out", slides ? "try-designer" : "try-designer-no-slide");
 const option = (name, otherwise) => {
     const at = process.argv.indexOf(`--${name}`);
     return at > 0 ? process.argv[at + 1] : otherwise;
@@ -27,6 +29,10 @@ await esbuild.build({
     absWorkingDir: root, entryPoints: { designer: "src/page/main.ts" }, outdir: path.join(extension, "dist"), bundle: true, format: "iife", platform: "browser", target: "chrome138",
     logLevel: "warning",
 });
+
+if (!slides) {
+    fs.appendFileSync(path.join(extension, "dist/designer.css"), "\n.piece { transition: none; }\n");
+}
 
 // the extension's own package, with only what the designer needs of it: no server, no setting, no other command.
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));

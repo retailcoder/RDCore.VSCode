@@ -96,6 +96,20 @@ test("a control that moves in its panel leaves its place to the others, and has 
     assert.deepEqual(["cmdOK", "cmdCancel", "cmdHelp"].map(designer.aside), [[0, 0], [0, 0], [0, 0]]);
 });
 
+test("Escape puts the others back, and a panel that made room is gone once they are there", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    const { page } = designer;
+    const [room] = page.all(".room");
+    let arrive;
+    room.getAnimations = () => [{ finished: new Promise(resolve => (arrive = resolve)) }];
+    await designer.key("Escape");
+    assert.deepEqual([designer.aside("cmdCancel"), designer.at("cmdFree")], [[0, 0], [16, 152]]);
+    arrive();
+    await designer.settle();
+    assert.equal(page.all(".room").length, 0);
+});
+
 test("the others stay where they made room until the new picture shows them there", async () => {
     const designer = await open();
     await designer.drag("cmdFree", [190, 60]);

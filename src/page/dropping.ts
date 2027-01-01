@@ -176,7 +176,7 @@ export class Dropping {
             return;
         }
         const settle = () => this.drag === drag && this.settled();
-        image.decode().then(settle, settle);
+        Promise.allSettled([image.decode(), ...[...this.rooms.values()].map(room => room.slid())]).then(settle);
     }
 
     private hush(): void {
@@ -191,7 +191,7 @@ export class Dropping {
     }
 
     private clear(): void {
-        const wasMoving = this.carried !== undefined;
+        const [wasMoving, wasDropped] = [this.carried !== undefined, this.settling];
         this.drag = this.spot = undefined;
         this.settling = false;
         this.answers.clear();
@@ -202,7 +202,8 @@ export class Dropping {
         });
         this.carried = undefined;
         this.plan = undefined;
-        this.rooms.forEach(room => room.element.remove());
+        // once the picture has the drop, the controls are in it where they made room; given up, they go back.
+        this.rooms.forEach(room => (wasDropped ? room.element.remove() : void room.leave()));
         this.rooms.clear();
         this.element.hidden = true;
         this.hush();

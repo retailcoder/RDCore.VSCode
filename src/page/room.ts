@@ -38,16 +38,33 @@ export class Room {
         picture.decode().then(() => {
             this.element.hidden = false;
             this.state = "open";
+            // drawn once with each control in its place, for the first move to slide from there.
+            void this.element.offsetWidth;
         }, () => (this.state = "failed")).then(changed);
     }
 
     /** Puts the controls where they make room, each without a move in its own place, and takes the dragged ones out; or all in their own places. */
     make(moves: readonly Move[] | undefined): void {
+        if (this.state !== "open") {
+            return;
+        }
         const places = new Map(moves?.map(move => [keyOf(move.control), move]));
         for (const piece of this.pieces) {
             piece.canvas.hidden = piece.isDragged && moves !== undefined;
             this.put(piece, places.get(piece.key) ?? piece.bounds);
         }
+    }
+
+    /** Once the controls are where they go. */
+    async slid(): Promise<void> {
+        await Promise.allSettled((this.element.getAnimations?.({ subtree: true }) ?? []).map(animation => animation.finished));
+    }
+
+    /** Puts the controls back in their places, and is gone once they are there. */
+    async leave(): Promise<void> {
+        this.make(undefined);
+        await this.slid();
+        this.element.remove();
     }
 
     // a move is a transform: the browser lays nothing out again.
