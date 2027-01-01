@@ -17,6 +17,8 @@ export interface PictureHost<U extends Address> {
     list(folder: U): Promise<readonly { readonly name: string; readonly isFile: boolean }[]>;
     read(file: U): PromiseLike<Uint8Array>;
     write(file: U, content: Uint8Array): PromiseLike<void>;
+    /** Copies a file to a name that has nothing; false when the file system has something of that name, which is left as it is. */
+    copyNew(source: U, target: U): PromiseLike<boolean>;
     remove(file: U): PromiseLike<void>;
 }
 
@@ -43,11 +45,19 @@ export function copyName(path: string, attempt: number): string {
     return attempt === 1 ? name : name.replace(/^(.+?)(\.[^.]*)?$/, `$1-${attempt}$2`);
 }
 
+let lastPlaced: Promise<unknown> = Promise.resolve();
+
 /**
  * The path that names a chosen file in the project. A file from outside it is copied under a name that no file of the folder has, unless the folder has the
- * very same one under its name.
+ * very same one under its name. One picture is placed at a time: VS Code looks whether a name is free and copies to it in two steps.
  */
-export async function placePicture<U extends Address>(host: PictureHost<U>, project: U, copyFolder: U, chosen: U): Promise<PlacedPicture<U>> {
+export function placePicture<U extends Address>(host: PictureHost<U>, project: U, copyFolder: U, chosen: U): Promise<PlacedPicture<U>> {
+    const placed = lastPlaced.then(() => place(host, project, copyFolder, chosen));
+    lastPlaced = placed.catch(() => {});
+    return placed;
+}
+
+async function place<U extends Address>(host: PictureHost<U>, project: U, copyFolder: U, chosen: U): Promise<PlacedPicture<U>> {
     const own = pathIn(project, chosen, host.ignoresCase);
     if (own !== undefined) {
         return { path: own };
@@ -60,24 +70,32 @@ export async function placePicture<U extends Address>(host: PictureHost<U>, proj
     const content = await host.read(chosen);
     const there = await host.list(copyFolder);
     const pathOf = (name: string) => (into ? `${into}/${name}` : name);
-    for (let attempt = 1; ; attempt++) {
-        const name = copyName(chosen.path, attempt);
-        const taken = there.filter(other => fold(other.name) === fold(name));
-        if (taken.length === 0) {
-            const copy = host.join(copyFolder, name);
-            try {
-                await host.write(copy, content);
-            } catch (error) {
-                // what was written of it, if anything.
-                await Promise.resolve(host.remove(copy)).catch(() => {});
-                throw error;
+    // the bytes compared are written here, and copied from here: the chosen file may change, or be a link, which a copy of it would be too.
+    let staged: U | undefined;
+    try {
+        for (let attempt = 1; ; attempt++) {
+            const name = copyName(chosen.path, attempt);
+            const taken = there.filter(other => fold(other.name) === fold(name));
+            if (taken.length === 0) {
+                if (!staged) {
+                    staged = host.join(copyFolder, `.picture-${crypto.randomUUID()}.tmp`);
+                    await host.write(staged, content);
+                }
+                // the file system has the last word: a short name, for one, is in no listing.
+                const copy = host.join(copyFolder, name);
+                if (await host.copyNew(staged, copy)) {
+                    return { path: pathOf(name), copy };
+                }
             }
-            return { path: pathOf(name), copy };
+            for (const other of taken) {
+                if (other.isFile && Buffer.compare(content, await host.read(host.join(copyFolder, other.name))) === 0) {
+                    return { path: pathOf(other.name) };
+                }
+            }
         }
-        for (const other of taken) {
-            if (other.isFile && Buffer.compare(content, await host.read(host.join(copyFolder, other.name))) === 0) {
-                return { path: pathOf(other.name) };
-            }
+    } finally {
+        if (staged) {
+            await Promise.resolve(host.remove(staged)).catch(() => {});
         }
     }
 }

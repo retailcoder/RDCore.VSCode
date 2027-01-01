@@ -38,18 +38,57 @@ test("a copy has the file's own name, made one that any system takes, and then a
     }
 });
 
-test("a copy that can't be written whole doesn't stay", async () => {
-    const files = new Map([["/home/logo.png", "logo"]]);
+/**
+ * Files in memory, by path, of which no listing says anything, as of a file under its short name. A copy looks whether the name is free and writes later, as
+ * VS Code's does; `fails` names the step that ends halfway.
+ */
+function diskOf(there, { fails } = {}) {
+    const files = new Map(Object.entries(there));
+    const put = (step, path, content) => {
+        files.set(path, fails === step ? content.slice(0, 2) : content);
+        if (fails === step) {
+            throw new Error("the disk is full");
+        }
+    };
     const host = {
         ignoresCase: false, join: (folder, name) => at(folder.path + name), list: async () => [], read: async ({ path }) => Buffer.from(files.get(path)),
-        write: async ({ path }) => {
-            files.set(path, "lo");
-            throw new Error("the disk is full");
+        write: async ({ path }, content) => put("write", path, content.toString()),
+        copyNew: async (source, target) => {
+            if (files.has(target.path)) {
+                return false;
+            }
+            await null;
+            put("copy", target.path, files.get(source.path));
+            return true;
         },
         remove: async ({ path }) => void files.delete(path),
     };
-    await assert.rejects(placePicture(host, at("/App/"), at("/App/assets/"), at("/home/logo.png")), /the disk is full/);
-    assert.deepEqual([...files.keys()], ["/home/logo.png"]);
+    const place = chosen => placePicture(host, at("/App/"), at("/App/assets/"), at(chosen));
+    return { place, files: () => Object.fromEntries(files) };
+}
+
+test("a name the file system has is taken, though no listing has it", async () => {
+    const disk = diskOf({ "/home/logo.png": "logo", "/App/assets/logo.png": "theirs" });
+    assert.equal((await disk.place("/home/logo.png")).path, "assets/logo-2.png");
+    assert.deepEqual(disk.files(), { "/home/logo.png": "logo", "/App/assets/logo.png": "theirs", "/App/assets/logo-2.png": "logo" });
+});
+
+test("two pictures of one name at once are two files", async () => {
+    const disk = diskOf({ "/a/logo.png": "A", "/b/logo.png": "B" });
+    const placed = await Promise.all([disk.place("/a/logo.png"), disk.place("/b/logo.png")]);
+    assert.deepEqual(placed.map(({ path }) => path), ["assets/logo.png", "assets/logo-2.png"]);
+    assert.deepEqual(disk.files(), { "/a/logo.png": "A", "/b/logo.png": "B", "/App/assets/logo.png": "A", "/App/assets/logo-2.png": "B" });
+});
+
+test("a copy that fails deletes no file of the user's, and what was written to make it doesn't stay", async () => {
+    for (const fails of ["write", "copy"]) {
+        const disk = diskOf({ "/home/logo.png": "logo", "/App/assets/logo.png": "theirs" }, { fails });
+        await assert.rejects(disk.place("/home/logo.png"), /the disk is full/);
+        const { "/App/assets/logo-2.png": half, ...others } = disk.files();
+        assert.deepEqual(others, { "/home/logo.png": "logo", "/App/assets/logo.png": "theirs" }, fails);
+        // what a failed copy leaves under its name can't be told from a file that came meanwhile, and stays.
+        assert.equal(half, fails === "copy" ? "lo" : undefined);
+    }
 });
 
 /** The designer with cmdFree selected, in a project of some files beside one at /home/logo.png. */
@@ -100,6 +139,8 @@ test("a copy never takes the place of a file, and the same file is not copied tw
         // a link, also one that leads to the same picture.
         [{ "/home/logo.png": "link", "/lab/assets/logo.png": "link" }, "assets/logo-2.png", { "/lab/assets/logo.png": "link", "/lab/assets/logo-2.png": "link" }],
         [{ "/lab/assets/Logo.png": "logo" }, "assets/Logo.png", { "/lab/assets/Logo.png": "logo" }],
+        // a name that the listing doesn't have and VS Code refuses.
+        [{ "/lab/assets/logo.png": "unlisted" }, "assets/logo-2.png", { "/lab/assets/logo.png": "unlisted", "/lab/assets/logo-2.png": "logo" }],
         [{ "/lab/assets/logo.png": "other", "/lab/assets/logo-2.png": "logo" }, "assets/logo-2.png", { "/lab/assets/logo.png": "other", "/lab/assets/logo-2.png": "logo" }],
     ]) {
         const designer = await withFiles(there);

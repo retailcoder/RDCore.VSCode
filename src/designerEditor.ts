@@ -387,6 +387,12 @@ const pictureHost: PictureHost<vscode.Uri> = {
     },
     read: file => vscode.workspace.fs.readFile(file),
     write: (file, content) => vscode.workspace.fs.writeFile(file, content),
+    copyNew: (source, target) => vscode.workspace.fs.copy(source, target, { overwrite: false }).then(() => true, error => {
+        if ((error as { code?: unknown }).code === "FileExists") {
+            return false;
+        }
+        throw error;
+    }),
     remove: file => vscode.workspace.fs.delete(file, { useTrash: false }),
 };
 

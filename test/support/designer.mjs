@@ -43,7 +43,8 @@ export const button = (name, top, more = {}) => ({ name, index: null, parent: nu
 
 /**
  * An editor with the designer open on a form of some controls, shown and with nothing selected. Another platform may answer, about a text of its own: a
- * version, and what gives the answer to a request. The files that can be pictures are in memory: their content, by their path, or "link" for a link.
+ * version, and what gives the answer to a request. The files that can be pictures are in memory: their content, by their path, "link" for a link, or
+ * "unlisted" for one that no listing has, as a file under its short name.
  */
 export async function openDesigner(controls, { version = 3, text, answer: answerOf, files = {} } = {}) {
     const disk = new Map(Object.entries(files));
@@ -139,10 +140,17 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
                     return {};
                 },
                 createDirectory: async uri => void folders.push(uri.path),
-                readDirectory: async uri => [...disk].filter(([path]) => path.replace(/[^/]+$/, "") === uri.path.replace(/\/?$/, "/"))
+                readDirectory: async uri => [...disk].filter(([path, content]) => content !== "unlisted" && path.replace(/[^/]+$/, "") === uri.path.replace(/\/?$/, "/"))
                     .map(([path, content]) => [path.replace(/^.*\//, ""), content === "link" ? 65 : 1]),
                 readFile: async uri => onDisk(uri),
                 writeFile: async (uri, content) => void disk.set(uri.path, Buffer.from(content).toString()),
+                copy: async (source, target, { overwrite }) => {
+                    const content = onDisk(source).toString();
+                    if (!overwrite && disk.has(target.path)) {
+                        throw Object.assign(new Error(`${target.path} exists`), { code: "FileExists" });
+                    }
+                    disk.set(target.path, content);
+                },
                 delete: async uri => void (onDisk(uri), disk.delete(uri.path)),
             },
             openTextDocument: async uri => documents.get(uri.toString()),
