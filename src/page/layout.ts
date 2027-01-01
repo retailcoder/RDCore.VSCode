@@ -144,6 +144,14 @@ export function withMoves(controls: readonly FormControl[], moves: readonly Move
     });
 }
 
+/** The point that holds a box by the same part of it as another point held it where it was drawn. */
+export function heldAt(drawn: Bounds, now: Bounds, point: Point): Point {
+    return {
+        x: now.left + (point.x - drawn.left) * (drawn.width > 0 ? now.width / drawn.width : 1),
+        y: now.top + (point.y - drawn.top) * (drawn.height > 0 ? now.height / drawn.height : 1),
+    };
+}
+
 /** The box a handle dragged by a distance leaves: the sides the handle holds follow the mouse, on the grid, and the others stay. */
 export function resized(bounds: Bounds, handle: Handle, by: Point, origin: Point, grid: number): Bounds {
     let { left, top } = bounds;

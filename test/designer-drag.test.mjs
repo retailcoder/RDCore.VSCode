@@ -343,7 +343,7 @@ test("a drag that begins while the last drop is on its way waits for its picture
     designer.hold("show");
     await designer.letGo();
     await designer.drag("cmdCancel", [400, 100]);
-    assert.deepEqual(designer.at("cmdCancel"), [184, 64]);
+    assert.deepEqual(designer.at("cmdCancel"), [184, 104]);
     await designer.release("show");
     designer.page.moveTo(400, 101);
     await designer.settle();
@@ -352,6 +352,166 @@ test("a drag that begins while the last drop is on its way waits for its picture
     await designer.letGo();
     // under the last line: after the others.
     assert.deepEqual(between(designer.order(), "cmdYellow", "cmdCancel"), ["cmdYellow", "cmdCancel"]);
+});
+
+// when the picture of a drop comes, for what the user does right after it.
+const moments = ["before the press", "after the press", "after the first moves", "after the release", "never"];
+
+/** Drops a control, and does something in three parts right after; the picture of the drop comes at a moment, or the platform refuses the drop. */
+async function rightAfter(moment, [key, ...points], press, move, release) {
+    let isRefused = false;
+    const designer = await open((method, request) => {
+        if (isRefused && method.endsWith("edit")) {
+            isRefused = false;
+            throw new Error("the form is busy");
+        }
+        return answer(method, request);
+    });
+    const { page } = designer;
+    await designer.drag(key, ...points);
+    isRefused = moment === "never";
+    const held = isRefused ? "edit" : "show";
+    designer.hold(held);
+    await designer.letGo();
+    const comes = async at => at === (moment === "never" ? 1 : moments.indexOf(moment)) && (await designer.release(held));
+    for (const [at, part] of [() => {}, press, move, release].entries()) {
+        part(page, designer);
+        await designer.settle();
+        await comes(at);
+    }
+    return designer;
+}
+
+const placeIn = (designer, name) => designer.text.match(new RegExp(`Name="${name}"[^>]*`))[0].match(/ (?:Left|Top|Width|Height)="\d+"/g)?.join("").trim();
+
+/** Presses what the user sees of a control, ten pixels from its corner, and leaves it with its corner at a point. */
+const grab = key => (page, { at }) => page.press(page.box(key), { clientX: at(key)[0] + 10, clientY: at(key)[1] + 10 });
+const carryTo = (x, y) => page => (page.moveTo(x + 30, y + 30), page.moveTo(x + 10, y + 10));
+
+for (const moment of moments) {
+    test(`a drag right after a drop goes by where its control is then, with the picture ${moment}`, async () => {
+        // the control that was dropped, and one that made room for it; into a panel, out of it, and where it is free in the same container.
+        for (const [key, drop] of [
+            ["cmdFree", ["cmdFree", [190, 60]]], ["cmdCancel", ["cmdFree", [190, 60]]], ["cmdOK", ["cmdOK", [24, 560]]], ["cmdHelp", ["cmdOK", [176, 210]]],
+            ["cmdFree", ["cmdFree", [320, 430]]],
+        ]) {
+            let before;
+            const designer = await rightAfter(moment, drop, (page, one) => (grab(key)(page, one), (before = one)), carryTo(40, 160), page => page.release());
+            assert.ok(before);
+            const isLate = moment === "after the release";
+            if (isLate) {
+                assert.equal(designer.requests("edit").length, 1, key);
+            } else {
+                assert.deepEqual(designer.at(key), [40, 160], key);
+                assert.match(placeIn(designer, key), /Left="40" Top="160"/, key);
+            }
+            assert.deepEqual(waits(designer), ["", false]);
+            assert.equal(designer.page.box(key).classList.contains("carried"), false);
+        }
+    });
+
+    test(`a resize right after a drop goes by where its control is then, with the picture ${moment}`, async () => {
+        const handle = (page, { at }) => page.press(page.one(".handle.se"), { clientX: at("cmdOK")[0] + 96, clientY: at("cmdOK")[1] + 32 });
+        const to = page => (page.moveTo(150, 250), page.moveTo(160, 232));
+        const designer = await rightAfter(moment, ["cmdOK", [40, 160]], handle, to, page => page.release());
+        if (moment === "after the release") {
+            assert.match(placeIn(designer, "cmdOK"), /Width="96" Height="32" Left="40" Top="160"/);
+        } else if (moment === "never") {
+            // it is in its panel still, which places it: its corner follows the mouse, and its size is all that is written.
+            assert.match(placeIn(designer, "cmdOK"), /Width="\d+" Height="\d+"$/);
+        } else {
+            assert.match(placeIn(designer, "cmdOK"), /Width="120" Height="72" Left="40" Top="160"/);
+        }
+    });
+
+    test(`controls dragged together right after they were dropped keep their distances, with the picture ${moment}`, async () => {
+        const designer = await rightAfter("before the press", ["cmdHelp", [40, 160]], () => {}, () => {}, () => {});
+        const { page } = designer;
+        page.click(page.box("txtFree"));
+        page.click(page.box("cmdFree"), { ctrlKey: true });
+        await designer.settle();
+        await designer.drag("cmdFree", [190, 60]);
+        designer.hold("show");
+        if (moment === "never") {
+            designer.fail("show");
+        }
+        await designer.letGo();
+        const comes = async at => (at === moments.indexOf(moment) || (moment === "never" && at === 1)) && (await designer.release("show"));
+        const [free, other] = [designer.at("cmdFree"), designer.at("txtFree")];
+        await comes(0);
+        grab("cmdFree")(page, designer);
+        await comes(1);
+        carryTo(40, 480)(page);
+        await designer.settle();
+        await comes(2);
+        const edits = designer.requests("edit").length;
+        if (moment !== "after the release" && moment !== "never") {
+            const [a, b] = [designer.at("cmdFree"), designer.at("txtFree")];
+            assert.deepEqual([b[0] - a[0], b[1] - a[1]], [other[0] - free[0], other[1] - free[1]]);
+        }
+        page.release();
+        await designer.settle();
+        await comes(3);
+        assert.equal(designer.requests("edit").length > edits, moment !== "after the release" && moment !== "never");
+    });
+}
+
+test("an arrow key right after a drop waits for its picture, and goes by where the control is then", async () => {
+    const designer = await open();
+    const { page } = designer;
+    const kinds = () => designer.requests("edit").map(({ action }) => action.kind);
+    // out of a panel: it was placed, and is free.
+    await designer.drag("cmdOK", [40, 160]);
+    designer.hold("show");
+    await designer.letGo();
+    for (const init of [{}, { shiftKey: true }]) {
+        await designer.key("ArrowRight", init);
+        page.keyUp();
+        await designer.settle();
+    }
+    assert.deepEqual([kinds(), waits(designer)], [["move"], ["waiting", true]]);
+    await designer.release("show");
+    await designer.key("ArrowRight");
+    page.keyUp();
+    await designer.settle();
+    assert.match(placeIn(designer, "cmdOK"), /Left="48" Top="160"/);
+    // into one: it was free, and is placed.
+    await designer.drag("cmdOK", [190, 60]);
+    designer.hold("show");
+    await designer.letGo();
+    await designer.key("ArrowDown");
+    page.keyUp();
+    await designer.settle();
+    assert.deepEqual(kinds(), ["move", "place", "move"]);
+    await designer.release("show");
+    await designer.key("ArrowDown");
+    assert.deepEqual(kinds(), ["move", "place", "move", "step"]);
+});
+
+test("right after a drop, a click selects the control that is seen there, and a rectangle or a tool waits for the picture", async () => {
+    const designer = await open();
+    const { page } = designer;
+    await designer.drag("cmdFree", [190, 60]);
+    designer.hold("show");
+    await designer.letGo();
+    assert.deepEqual(["cmdFree", "cmdCancel", "cmdHelp"].map(designer.at), [[184, 64], [184, 104], [184, 144]]);
+    const edits = designer.requests("edit").length;
+    page.click(page.box("cmdCancel"));
+    await designer.settle();
+    assert.equal(page.one("#control-list").value, "cmdCancel");
+    page.click(page.all(".tool").find(tool => tool.dataset.className === "CommandButton"));
+    page.click(page.one(".surface"), { clientX: 190, clientY: 100 });
+    await designer.settle();
+    assert.deepEqual([designer.requests("edit").length, waits(designer)], [edits, ["waiting", true]]);
+    await designer.key("Escape");
+    page.press(page.one(".surface"), { clientX: 180, clientY: 142 });
+    page.moveTo(300, 170);
+    await designer.settle();
+    assert.equal(page.one(".rubber").hidden, true);
+    await designer.release("show");
+    page.moveTo(300, 171);
+    await designer.letGo();
+    assert.equal(page.one("#control-list").value, "cmdHelp");
 });
 
 test("a container that refuses says why beside the control, and once it is let go", async () => {
@@ -449,6 +609,19 @@ test("an arrow key steps a control its panel places, and moves one that is free"
     page.keyUp();
     await designer.settle();
     assert.deepEqual(designer.requests("edit").map(({ action }) => action.kind), ["step", "place"]);
+});
+
+test("each arrow key steps to the side it points to, as the platform names it", async () => {
+    for (const [key, side, order] of [
+        ["ArrowUp", "top", ["cmdCancel", "cmdOK", "cmdHelp"]], ["ArrowDown", "bottom", ["cmdOK", "cmdHelp", "cmdCancel"]],
+        ["ArrowLeft", "left", ["cmdCancel", "cmdOK", "cmdHelp"]], ["ArrowRight", "right", ["cmdOK", "cmdHelp", "cmdCancel"]],
+    ]) {
+        const designer = await open();
+        designer.page.click(designer.page.box("cmdCancel"));
+        await designer.key(key);
+        assert.deepEqual(designer.requests("edit").map(({ action }) => action.direction), [side]);
+        assert.deepEqual(designer.order().filter(name => order.includes(name)), order, key);
+    }
 });
 
 test("a key held down steps on once the picture shows the last step", async () => {

@@ -58,15 +58,10 @@ export class Page {
     shownVersion = 0;
     // the last edit's refusal, and the version of the text it was for.
     private refused: { version: number; problem: string } | undefined;
-    private rearranging = false;
     /** Whether an action that puts controls elsewhere, adds or removes some is on its way, or its picture is. */
-    get isRearranging(): boolean {
-        return this.rearranging;
-    }
-    set isRearranging(value: boolean) {
-        this.rearranging = value;
-        this.editing.showWait();
-    }
+    isRearranging = false;
+    /** Whether the picture has yet to show where an action puts a control, a move in its container included: no drag begins on it. */
+    isBehind = false;
     /** Whether each control's turn in the order of the Tab key is shown beside it. */
     tabOrder = false;
 
@@ -90,6 +85,8 @@ export class Page {
     private refusal: string | undefined;
 
     private readonly boxes = new Map<string, HTMLElement>();
+    // the controls where their boxes are drawn: during a drag, and after a drop until its picture, that isn't where the picture has them.
+    private placed: readonly FormControl[] = [];
     private readonly keptErrors = new Kept<{ readonly item: HTMLElement; at: TextPosition }>();
     private readonly keptOptions = new Kept<HTMLOptionElement>();
     private readonly problem = el("div", { class: "problem", role: "status" }, strings.drawing);
@@ -264,6 +261,11 @@ export class Page {
         return this.boxes.get(key);
     }
 
+    /** A control, with its bounds where the user sees its box. */
+    seen(key: string): FormControl | undefined {
+        return this.placed.find(({ control }) => keyOf(control) === key);
+    }
+
     /** Selects controls, none for the form, and asks for their properties; a control on a page that isn't shown has its page shown. */
     choose(keys: readonly string[], { reveal = true, focus = false } = {}): void {
         this.selection = [...keys];
@@ -329,6 +331,7 @@ export class Page {
             }
         }
         this.isRearranging ||= !keepsPanels(action);
+        this.isBehind ||= this.isRearranging || action.kind === "place";
         this.asked.set(++this.lastEdit, this.choices);
         this.post({ type: "edit", id: this.lastEdit, action, version });
     }
@@ -417,13 +420,19 @@ export class Page {
 
     /** The picture has what the last actions did, or never will. */
     arranged(): void {
-        this.isRearranging = false;
+        // an action that was done, and has no picture: what shows is out of date until the next one.
+        this.catchUp(this.newest > this.shownVersion);
         this.editing.dropping.settled();
+    }
+
+    private catchUp(isBehind: boolean): void {
+        this.isRearranging = this.isBehind = isBehind;
+        this.editing.showWait(false);
     }
 
     /** Draws the boxes where moves put them, with what is in a container that moves; no move puts each back in its place. */
     place(moves: readonly Move[]): void {
-        const controls = withMoves(this.controls, moves);
+        const controls = this.placed = withMoves(this.controls, moves);
         for (const control of controls) {
             const box = this.boxes.get(keyOf(control.control));
             if (box) {
@@ -450,7 +459,7 @@ export class Page {
     }
 
     private show({ version, panelsFrom, result }: NonNullable<Page["waiting"]>): void {
-        this.isRearranging = false;
+        this.catchUp(false);
         this.pictureProblem = result.problem;
         // the picture of the text an edit was refused for doesn't take the reason away.
         this.say(result.problem ?? (this.refused && version <= this.refused.version ? this.refused.problem : null));
@@ -530,6 +539,7 @@ export class Page {
     }
 
     private drawBoxes(): void {
+        this.placed = this.controls;
         const shown = this.controls.filter(control => control.isShown);
         const keys = new Set(shown.map(control => keyOf(control.control)));
         for (const [key, box] of this.boxes) {
@@ -542,6 +552,7 @@ export class Page {
             }
         }
 
+        const focused = document.activeElement as HTMLElement | null;
         let previous: Element = this.dots.element;
         for (const control of shown) {
             const key = keyOf(control.control);
@@ -570,6 +581,10 @@ export class Page {
                 previous.after(box);
             }
             previous = box;
+        }
+        // a box that goes elsewhere in the order of the form loses the keyboard, and the arrow keys with it.
+        if (focused?.classList.contains("box") && focused !== document.activeElement && this.surface.contains(focused)) {
+            focused.focus({ preventScroll: true });
         }
         this.markContext();
     }

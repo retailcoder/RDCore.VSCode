@@ -56,6 +56,11 @@ export class Dropping {
         return this.held;
     }
 
+    /** Whether what was dropped is drawn where it goes, and the picture doesn't show it yet. */
+    get isSettling(): boolean {
+        return this.settling;
+    }
+
     /** Begins a drag of the selected controls, by the one under the mouse. */
     take(leadKey: string | undefined, from: Point): void {
         this.clear();
@@ -143,6 +148,11 @@ export class Dropping {
             this.settling = true;
             this.into.hidden = this.cell.hidden = true;
             this.carry(release.landing);
+            // the others can be pressed where they made room, as that is where they are seen.
+            const { container, moves } = this.plan!;
+            if (container && this.rooms.get(containerKey(container))?.state === "open") {
+                page.place([...drag.dragged.map(({ control }, index) => ({ control, ...release.landing[index] })), ...moves]);
+            }
             this.hush();
             page.edit(release.action, release.version);
         } else {
@@ -215,7 +225,7 @@ export class Dropping {
         this.others.clear();
         this.page.surface.classList.remove("placing");
         document.body.classList.remove("refusing");
-        if (wasMoving) {
+        if (wasMoving || wasDropped) {
             this.page.place([]);
         }
     }

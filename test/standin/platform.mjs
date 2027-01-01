@@ -341,6 +341,9 @@ function answerEdit({ text, action }) {
             return edited(text, form, nodes, problem);
         }
         case "step": {
+            if (!Sides.some(side => side.toLowerCase() === action.direction)) {
+                throw new Error(`${action.direction} is no side.`);
+            }
             const nodes = action.controls.map(id => find(form, id));
             const [first] = nodes;
             const { parent } = first;
