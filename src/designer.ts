@@ -218,6 +218,8 @@ export interface DropResult {
     readonly slots: readonly DropSlot[];
     /** Why the controls can't go there. */
     readonly problem: string | null;
+    /** The part of the container that shows, without the controls in it: with it they are seen making room, and without it outlines say where they go. */
+    readonly backdrop?: Picture | null;
 }
 
 export interface ToolboxResult {

@@ -19,7 +19,8 @@ function chunk(type, data) {
     return Buffer.concat([size, body, check]);
 }
 
-export function picture(form, places, scale) {
+/** The picture of a form; or, of a container of it, the part that shows its controls, without them. */
+export function picture(form, places, scale, container) {
     const bounds = places.get(form).bounds;
     const [width, height] = [Math.round(bounds.width * scale), Math.round(bounds.height * scale)];
     const row = width * 3 + 1;
@@ -103,9 +104,23 @@ export function picture(form, places, scale) {
             default:
                 write(Caption, left, middle, clip);
         }
-        node.children.forEach(child => draw(child, client));
+        if (node !== container) {
+            node.children.filter(child => !container || holds(child, container)).forEach(child => draw(child, client));
+        }
     };
+    const holds = (node, inner) => node === inner || node.children.some(child => holds(child, inner));
     draw(form, bounds);
+    return container ? file(...cropped(places.get(container).client)) : file(width, height, dots);
+
+    function cropped({ left, top, width, height }) {
+        const [x, y, across, down] = [at(left), at(top), at(left + width) - at(left), at(top + height) - at(top)];
+        return [across, down, Buffer.concat(Array.from({ length: down }, (_, line) => {
+            const from = (y + line) * row + 1 + x * 3;
+            return Buffer.concat([Buffer.alloc(1), dots.subarray(from, from + across * 3)]);
+        }))];
+    }
+
+    function file(width, height, dots) {
 
     const head = Buffer.alloc(13);
     head.writeUInt32BE(width, 0);
@@ -113,4 +128,5 @@ export function picture(form, places, scale) {
     head.set([8, 2, 0, 0, 0], 8);
     const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(dots, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
     return { width, height, scale, png: png.toString("base64") };
+    }
 }

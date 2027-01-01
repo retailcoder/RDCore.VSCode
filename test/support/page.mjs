@@ -74,6 +74,10 @@ class Element extends Target {
     offsetLeft = 0;
     /** A picture is there at once. */
     async decode() {}
+    /** Nothing is drawn here. */
+    getContext() {
+        return { drawImage() {} };
+    }
     offsetHeight = 0;
     clientWidth = 0;
     scrollWidth = 0;

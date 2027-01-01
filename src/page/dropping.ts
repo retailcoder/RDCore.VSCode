@@ -1,10 +1,11 @@
 // A drag into the containers of a form, on a platform that has panels: draws what drops.ts decides, asks the platform, and sends the action. The boxes
 // that are dragged carry their part of the picture; where they land and where the others go are outlines over it.
-import { type Bounds, type DropResult, type Move, type ToolboxClass, isPanelId, keyOf } from "../designer";
-import { type Answer, type Container, type Drag, type Plan, containerKey, planAt, releaseAt, takeable, toAsk, toAskFirst } from "./drops";
+import { type Bounds, type DropResult, type Move, type FormControl, type ToolboxClass, isPanelId, keyOf, titleOf } from "../designer";
+import { type Answer, type Container, type Drag, type Plan, containerKey, piecesOf, planAt, releaseAt, takeable, toAsk, toAskFirst, visiblePart } from "./drops";
 import { el } from "./dom";
 import { type Point } from "./layout";
 import { placeText, setBox } from "./editing";
+import { Room } from "./room";
 import type { Page } from "./main";
 
 /** Where the mouse is on the picture, and whether that is out of the drawing, over the toolbox or the properties. */
@@ -34,7 +35,11 @@ export class Dropping {
     private readonly clip = el("div", { class: "clip" });
     private corner: Point = { x: 0, y: 0 };
     private readonly landings: HTMLElement[] = [];
-    // one outline for each of the others, by its control, for as long as the drag lasts: this is what slides once the platform sends a backdrop.
+    // what is drawn beside the dragged boxes: while the mouse stays in a slot, nothing of it is touched.
+    private plan: Plan | undefined;
+    // the panels that made room, by container, for as long as the drag lasts.
+    private readonly rooms = new Map<string, Room>();
+    // without a backdrop, one outline for each of the others, by its control.
     private readonly others = new Map<string, HTMLElement>();
     private readonly element = el("div", { class: "drops", "aria-hidden": "true" }, this.into, this.clip);
 
@@ -196,6 +201,9 @@ export class Dropping {
             box.style.backgroundImage = "";
         });
         this.carried = undefined;
+        this.plan = undefined;
+        this.rooms.forEach(room => room.element.remove());
+        this.rooms.clear();
         this.element.hidden = true;
         this.hush();
         this.landings.splice(0).forEach(outline => outline.remove());
@@ -214,10 +222,19 @@ export class Dropping {
         // a box that goes to a slot is lighter, so that the place it covers shows.
         this.page.surface.classList.toggle("placing", plan.into !== undefined && plan.at === undefined);
         document.body.classList.toggle("refusing", plan.isRefused);
-        this.showContainer(plan);
-        this.showLandings(plan.into && plan.at && !this.drag!.tool ? [] : plan.place);
-        this.showOthers(plan.moves);
-        const text = plan.problem ?? (plan.at && placeText(plan.at.x, plan.at.y));
+        const was = this.plan;
+        this.plan = plan;
+        if (!was || was.into !== plan.into || was.cell !== plan.cell || was.isRefused !== plan.isRefused) {
+            this.showContainer(plan);
+        }
+        // a control that goes anywhere is its own outline, and a new one has none yet.
+        if (!was || was.into !== plan.into || was.place !== plan.place) {
+            this.showLandings(plan.at && !this.drag!.tool ? [] : plan.place, plan.at !== undefined);
+        }
+        if (!was || was.into !== plan.into || was.moves !== plan.moves || was.backdrop !== plan.backdrop) {
+            this.makeRoom(plan);
+        }
+        const text = plan.problem ?? (plan.at ? placeText(plan.at.x, plan.at.y) : plan.into && !plan.isRefused ? titleOf(plan.container as FormControl) : undefined);
         this.say(plan.carried[this.drag!.lead], text, plan.isRefused);
     }
 
@@ -267,13 +284,35 @@ export class Dropping {
         }
     }
 
-    private showLandings(places: readonly Bounds[]): void {
+    // the panel under the mouse makes room, and the others are as they were.
+    private makeRoom({ container, backdrop, moves }: Plan): void {
+        const key = container && backdrop && containerKey(container);
+        let room = key ? this.rooms.get(key) : undefined;
+        if (container && backdrop && key && !room) {
+            const { page } = this;
+            const made: Room = new Room(page.image, visiblePart(container), backdrop, piecesOf(this.drag!, container as FormControl), () => {
+                if (this.rooms.get(key) === made && this.plan) {
+                    this.makeRoom(this.plan);
+                }
+            });
+            room = made;
+            this.rooms.set(key, room);
+            page.surface.append(room.element);
+        }
+        for (const one of this.rooms.values()) {
+            one.make(one === room ? moves : undefined);
+        }
+        this.showOthers(room && room.state !== "failed" ? [] : moves);
+    }
+
+    private showLandings(places: readonly Bounds[], isFree: boolean): void {
         while (this.landings.length < places.length) {
             this.landings.push(el("div", { class: "landing" }));
             this.clip.append(this.landings.at(-1)!);
         }
         for (const [index, outline] of this.landings.entries()) {
             outline.hidden = index >= places.length;
+            outline.classList.toggle("free", isFree);
             if (!outline.hidden) {
                 this.outline(outline, places[index]);
             }

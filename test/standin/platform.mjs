@@ -265,7 +265,7 @@ function newNode(form, className, drawn = {}) {
 const refusal = (classes, container) => (classes.includes("Line") && Stacking.includes(container.cls)
     ? `A Line can't go in a ${container.cls}, which places its controls: a Line goes by its two ends.` : null);
 
-function answerDrop({ text, container: into, controls, className }) {
+function answerDrop({ text, container: into, controls, className, scale = 1 }) {
     // each slot is tried on a form of its own.
     const start = () => {
         const form = parse(text);
@@ -294,7 +294,7 @@ function answerDrop({ text, container: into, controls, className }) {
             .filter(({ was, ...now }) => ["left", "top", "width", "height"].some(side => was[side] !== now[side])).map(({ was, ...now }) => now);
         return { slot: slot.slot, zone, isFree, origin, place, moves };
     });
-    return { slots, backdrop: null, problem: null };
+    return { slots, backdrop: slots.every(({ isFree }) => isFree) ? null : picture(form, places, scale, container), problem: null };
 }
 
 function edited(text, form, select, problem = null) {

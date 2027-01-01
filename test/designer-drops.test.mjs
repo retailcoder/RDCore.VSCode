@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { answer } from "./standin/platform.mjs";
 
 const require = createRequire(import.meta.url);
-const { containerKey, planAt, releaseAt, slotAt, takeable, targetAt, toAsk, toAskFirst } = require("../out/drops.js");
-const { byKey, drawnIn, gridAreas } = require("../out/layout.js");
+const { containerKey, piecesOf, planAt, releaseAt, slotAt, takeable, targetAt, toAsk, toAskFirst } = require("../out/drops.js");
+const { byKey, cutsOf, drawnIn, gridAreas } = require("../out/layout.js");
 const { keepsPanels, namesPanel } = require("../out/designer.js");
 
 const text = fs.readFileSync(new URL("standin/Panels.xaml", import.meta.url), "utf8");
@@ -83,6 +83,40 @@ test("in a panel, the control stays under the mouse, and the plan has where it l
     assert.deepEqual(moves.map(({ control, left, top }) => [control.name, left, top]), [["cmdCancel", 184, 104], ["cmdHelp", 184, 144]]);
 });
 
+test("while the mouse stays in a slot, all but the dragged control is the same, one dot from the next slot included", () => {
+    for (const [name, container, first, last] of [["cmdFree", stack, [177, 41], [311, 79]], ["cmdHelp", stack, [177, 41], [311, 79]], ["lblTitle", dock, [329, 389], [623, 415]]]) {
+        const drag = dragOf(name);
+        const answers = answersTo(drag, container);
+        const [a, b] = [first, last].map(([x, y]) => plan(drag, answers, x, y));
+        assert.ok(a.place.length === 1 && a.moves.length > 0, name);
+        for (const part of ["into", "place", "moves", "backdrop", "cell"]) {
+            assert.equal(a[part], b[part], `${name} ${part}`);
+        }
+    }
+});
+
+test("a control has one size over every container but the panel that stretches it", () => {
+    const drag = heldBy(0.875, 0.5, "cmdWide");
+    const answers = answersTo(drag, form, stack, wrap);
+    assert.deepEqual([[238, 560], [300, 230], [200, 60], [400, 60]].map(([x, y]) => plan(drag, answers, x, y).carried[0].width), [224, 96, 96, 96]);
+});
+
+test("a panel's pieces are its controls and what is over it, and not what is inside them", () => {
+    const over = { ...all.get("cmdFree"), control: { name: "cmdOver", index: null }, bounds: { left: 184, top: 64, width: 40, height: 16 } };
+    const names = (drag, container) => piecesOf(drag, container).map(({ key, isDragged }) => key + (isDragged ? "*" : ""));
+    assert.deepEqual(names({ controls: [...controls, over], all, dragged: [all.get("cmdOK")] }, stack), ["cmdOK*", "cmdCancel", "cmdHelp", "cmdOver"]);
+    assert.deepEqual(names(dragOf("cmdFree"), all.get("#3")), ["#4", "cmdOuter"]);
+    // what a dragged panel holds goes with it.
+    assert.deepEqual(names({ controls, all, dragged: [all.get("#4")] }, all.get("#3")), ["#4*", "cmdOuter"]);
+});
+
+test("a control in another length keeps its far edge, and nothing of it is scaled but the line that fills what it gains", () => {
+    const drawn = cuts => cuts.map(({ from, size, to, drawn }) => [from, size, to, drawn]);
+    assert.deepEqual(drawn(cutsOf(50, 50)), [[0, 50, 0, 50]]);
+    assert.deepEqual(drawn(cutsOf(50, 30)), [[0, 26, 0, 26], [46, 4, 26, 4]]);
+    assert.deepEqual(drawn(cutsOf(50, 70)), [[0, 46, 0, 46], [45, 1, 46, 20], [46, 4, 66, 4]]);
+});
+
 test("a container of too many controls has the place only", () => {
     const drag = dragOf("cmdFree");
     const answers = answersTo(drag, stack);
@@ -103,7 +137,7 @@ test("in a grid, the control snaps from the corner of the cell under the mouse, 
     const { carried, at: from, cell } = plan(drag, answersTo(drag, grid), 141, 259);
     // the cell begins at 120, 248: 21 from it is nearest to 24, and 11 to 8.
     assert.deepEqual([corners(carried), from], [[[144, 256]], { x: 24, y: 8 }]);
-    assert.deepEqual(cell, { left: 120, top: 240, width: 192, height: 88 });
+    assert.deepEqual(cell, { left: 120, top: 248, width: 184, height: 80 });
     // the middle of a dock panel is no cell.
     assert.equal(plan(drag, answersTo(drag, dock), 461, 299).cell, undefined);
 });

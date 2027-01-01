@@ -205,3 +205,28 @@ export function touched(controls: readonly FormControl[], box: Bounds): FormCont
         && bounds.left < box.left + box.width && box.left < bounds.left + bounds.width
         && bounds.top < box.top + box.height && box.top < bounds.top + bounds.height);
 }
+
+/** How much of a control's right and bottom sides stays whole in another size. */
+const Edge = 4;
+
+/** A stretch of a control's picture, and where it is drawn. */
+export interface Cut {
+    readonly from: number;
+    readonly size: number;
+    readonly to: number;
+    readonly drawn: number;
+}
+
+/** A side of a control in another length: nothing is scaled. The far edge goes along, and what is before it is cut off, or its last line goes on. */
+export function cutsOf(length: number, wanted: number): Cut[] {
+    if (length === wanted) {
+        return [{ from: 0, size: length, to: 0, drawn: length }];
+    }
+    const edge = Math.floor(Math.min(Edge, length / 2, wanted / 2));
+    const body = Math.min(length, wanted) - edge;
+    return [
+        { from: 0, size: body, to: 0, drawn: body },
+        ...(wanted > length ? [{ from: Math.max(0, body - 1), size: 1, to: body, drawn: wanted - length }] : []),
+        { from: length - edge, size: edge, to: wanted - edge, drawn: edge },
+    ];
+}

@@ -7,9 +7,12 @@ import { answer } from "./standin/platform.mjs";
 
 const text = fs.readFileSync(new URL("standin/Panels.xaml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
+// a platform that has no picture of a panel without its controls.
+const withoutBackdrop = (method, request) => ({ ...answer(method, request), ...(method.endsWith("drop") ? { backdrop: null } : {}) });
+
 /** The designer on the form with the four panels, and what a user sees and does there. */
-async function open() {
-    const designer = await openDesigner([], { version: 5, text, answer });
+async function open(answerOf = answer) {
+    const designer = await openDesigner([], { version: 5, text, answer: answerOf });
     const { page } = designer;
     // nothing has a size on this page: the drawing is said to be as large as the form.
     page.one(".canvas").getBoundingClientRect = () => ({ left: 0, top: 0, right: 640, bottom: 632 });
@@ -24,6 +27,11 @@ async function open() {
             return shown(selector).map(element => [placeOf(element)[0] + x, placeOf(element)[1] + y]);
         },
         into: () => shown(".into").map(placeOf)[0],
+        /** How far a panel's control is from its place to make room: nothing where the panel hasn't made room, and null for one taken out. */
+        aside(key) {
+            const [piece] = page.all(".piece").filter(one => one.dataset.key === key && !one.parent.hidden);
+            return piece && (piece.hidden ? null : piece.style.transform.match(/-?[\d.]+/g).map(Number));
+        },
         /** Presses a control at its corner and drags it there, without letting go. */
         async drag(key, ...points) {
             const [clientX, clientY] = placeOf(page.box(key));
@@ -48,13 +56,74 @@ async function open() {
 const between = (names, first, last) => names.slice(names.indexOf(first), names.indexOf(last) + 1);
 
 test("the container is outlined as the mouse enters it, before the platform answers, and the places show with the answer", async () => {
-    const designer = await open();
+    const designer = await open(withoutBackdrop);
     designer.hold("drop");
     await designer.drag("cmdFree", [190, 60]);
     assert.deepEqual([designer.into(), designer.outlines(".landing"), designer.outlines(".making-room")], [[176, 16], [], []]);
     await designer.release("drop");
     assert.deepEqual([designer.outlines(".landing"), designer.outlines(".making-room")], [[[184, 64]], [[184, 104], [184, 144]]]);
     assert.deepEqual(designer.at("cmdFree"), [190, 60]);
+});
+
+test("the controls of a panel make room once for each slot, and go back as the mouse leaves", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    const aside = () => ["cmdOK", "cmdCancel", "cmdHelp"].map(designer.aside);
+    assert.deepEqual([aside(), designer.outlines(".making-room")], [[[0, 0], [0, 40], [0, 40]], []]);
+    // nothing is written to them while the mouse stays in the slot.
+    const { page } = designer;
+    const pieces = page.all(".piece");
+    let written = 0;
+    for (const piece of pieces) {
+        piece.style = new Proxy(piece.style, { set: (style, name, value) => (written++, (style[name] = value), true) });
+    }
+    for (let x = 190; x < 300; x += 10) {
+        page.moveTo(x, 60);
+    }
+    await designer.settle();
+    assert.equal(written, 0);
+    page.moveTo(190, 100);
+    assert.deepEqual(aside(), [[0, 0], [0, 0], [0, 40]]);
+    page.moveTo(170, 230);
+    assert.deepEqual(aside(), [[0, 0], [0, 0], [0, 0]]);
+});
+
+test("a control that moves in its panel leaves its place to the others, and has it again as the mouse leaves", async () => {
+    const designer = await open();
+    await designer.drag("cmdHelp", [190, 60]);
+    assert.deepEqual(["cmdOK", "cmdCancel", "cmdHelp"].map(designer.aside), [[0, 0], [0, 40], null]);
+    designer.page.moveTo(170, 230);
+    assert.deepEqual(["cmdOK", "cmdCancel", "cmdHelp"].map(designer.aside), [[0, 0], [0, 0], [0, 0]]);
+});
+
+test("the others stay where they made room until the new picture shows them there", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    designer.hold("show");
+    await designer.letGo();
+    assert.deepEqual(designer.aside("cmdCancel"), [0, 40]);
+    await designer.release("show");
+    assert.deepEqual([designer.aside("cmdCancel"), designer.at("cmdCancel")], [undefined, [184, 104]]);
+});
+
+test("a late answer about a panel the mouse has left changes nothing of what shows", async () => {
+    const designer = await open();
+    designer.hold("drop");
+    await designer.drag("cmdFree", [190, 60], [400, 100]);
+    assert.deepEqual(designer.outlines(".landing"), []);
+    await designer.release("drop");
+    assert.deepEqual([designer.into(), designer.aside("cmdCancel")], [[328, 16], undefined]);
+    assert.equal(designer.outlines(".landing").length, 1);
+});
+
+test("the panel's name is beside the control over it, before and after the answer", async () => {
+    const designer = await open();
+    designer.hold("drop");
+    await designer.drag("cmdFree", [190, 60]);
+    const said = () => [designer.page.one(".measure").hidden, designer.page.one(".measure").textContent];
+    assert.deepEqual(said(), [false, "(StackPanel: cmdOK, cmdCancel, …)"]);
+    await designer.release("drop");
+    assert.deepEqual(said(), [false, "(StackPanel: cmdOK, cmdCancel, …)"]);
 });
 
 test("a container is asked about once in a drag, however often the mouse comes back", async () => {

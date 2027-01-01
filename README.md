@@ -151,7 +151,7 @@ Turn **Snap to grid** off to move and resize without snapping to the grid. With 
 
 A `StackPanel`, a `WrapPanel`, a `DockPanel` and a `GridPanel` place the controls in them. With a platform that describes its panels to the designer, you drag controls into them, out of them and within them:
 
-- **While you drag:** the container under the pointer is outlined, with the place the control lands in. Dashed outlines show where the other controls go. In a very full panel, only the place is shown.
+- **While you drag:** the container under the pointer is outlined, with the place the control lands in, and the other controls make room for it. When the platform has no picture of the panel for that, dashed outlines show where they go. In a very full panel, only the place is shown.
 - **Letting go** puts the control there, even when the outlines haven't come yet. Esc puts everything back, and so does a change of the form's text.
 - **New controls:** drag a tool into a panel, or click the tool and then the panel, and the control goes in it. Draw the control over a panel, and it goes on top, in what holds the panel, where and as large as you drew it. Drag it to put it in the panel.
 - **Free places:** in a cell of a `GridPanel` and in the middle of a `DockPanel`, the control goes where you drop it, along the grid.

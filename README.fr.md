@@ -151,7 +151,7 @@ Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alig
 
 Un `StackPanel`, un `WrapPanel`, un `DockPanel` et un `GridPanel` placent les contrôles qu'ils contiennent. Avec une plateforme qui décrit ses panneaux au concepteur, vous y glissez des contrôles, les en sortez et les déplacez à l'intérieur :
 
-- **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira. Des cadres en tirets montrent où vont les autres contrôles. Dans un panneau très rempli, seule la place est affichée.
+- **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira, et les autres contrôles lui font de la place. Quand la plateforme n'a pas d'image du panneau pour cela, des cadres en tirets montrent où ils vont. Dans un panneau très rempli, seule la place est affichée.
 - **Relâcher** y met le contrôle, même quand les cadres ne sont pas encore affichés. Échap remet tout en place, comme le fait un changement du texte du formulaire.
 - **Nouveaux contrôles :** glissez un outil dans un panneau, ou cliquez sur l'outil puis sur le panneau, et le contrôle va dedans. Dessinez le contrôle par-dessus un panneau, et il se place au-dessus, dans ce qui contient le panneau, à l'endroit et de la taille que vous avez dessinés. Glissez-le pour le mettre dans le panneau.
 - **Places libres :** dans une cellule d'un `GridPanel` et au milieu d'un `DockPanel`, le contrôle va où vous le déposez, le long de la grille.

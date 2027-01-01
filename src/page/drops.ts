@@ -1,7 +1,7 @@
 // Where a drag lands: the container under the mouse, the slot the mouse means in it, what is drawn, when the platform is asked, and what is sent once the
 // user lets go. The platform alone knows how a panel places its controls: its slots say it. No page API here, so the tests run it.
-import { type Bounds, type DropResult, type DropSlot, type EditAction, type FormControl, type FormItself, type Move, type ToolboxClass, keyOf } from "../designer";
-import { type Point, ancestorsOf, has, originAt, snap } from "./layout";
+import { type Bounds, type DropResult, type DropSlot, type EditAction, type FormControl, type FormItself, type Move, type Picture, type ToolboxClass, keyOf } from "../designer";
+import { type Point, ancestorsOf, has, originAt, snap, touched } from "./layout";
 
 /** The form or a control of it, as something that holds controls. */
 export type Container = FormControl | FormItself;
@@ -50,7 +50,19 @@ export interface Plan {
     /** Where the dragged controls land, and where the others go to make room. */
     readonly place: readonly Bounds[];
     readonly moves: readonly Move[];
+    /** The container's picture without its controls, where they make room. */
+    readonly backdrop?: Picture;
 }
+
+/** A control of the picture that is in a panel, or over it. */
+export interface Piece {
+    readonly key: string;
+    readonly bounds: Bounds;
+    readonly isDragged: boolean;
+}
+
+// one list for every plan without places or moves: what is drawn of it is the same.
+const None: readonly never[] = [];
 
 /** What letting go does: nothing, wait for the platform's answer, or an action, sent for a version of the text; and where the controls are until then. */
 export type Release =
@@ -101,6 +113,14 @@ function isIn(control: FormControl, container: Container): boolean {
     return keyOf(control.parent) === keyOf(container.control) && control.page === container.selectedPage;
 }
 
+/** What the picture has in a panel and over it, back to front: what is inside a control is in its piece. */
+export function piecesOf({ controls, all, dragged }: Pick<Drag, "controls" | "all" | "dragged">, container: FormControl): Piece[] {
+    const keys = new Set(dragged.map(control => keyOf(control.control)));
+    const area = visiblePart(container);
+    return touched(controls.slice(controls.indexOf(container) + 1), area).filter(control => (isIn(control, container) || !ancestorsOf(control, all).some(one => one === container || keys.has(keyOf(one.control)))))
+        .map(({ control, bounds }) => ({ key: keyOf(control), bounds, isDragged: keys.has(keyOf(control)) }));
+}
+
 /** The container to ask the platform about with the mouse at a point: one entered for the first time. */
 export function toAsk(drag: Drag, answers: Answers, point: Point): Container | undefined {
     const container = targetAt(drag, point);
@@ -138,8 +158,10 @@ function freeSizes({ starts }: Drag, answers: Answers): readonly Size[] | undefi
 
 /** What to draw with the mouse at a point, or outside all that can be dropped on. */
 export function planAt(drag: Drag, answers: Answers, point: Point, isOutside: boolean, grid: number): Plan {
-    const loose = { carried: carriedTo(drag, point, undefined, grid), place: [], moves: [] };
     const container = isOutside ? undefined : targetAt(drag, point);
+    // a control has the size its panel gives it over that panel, and its own one everywhere else: it doesn't change from panel to panel.
+    const isHome = container !== undefined && drag.dragged.length > 0 && drag.dragged.every(control => isIn(control, container));
+    const loose = { carried: carriedTo(drag, point, undefined, grid, isHome ? undefined : freeSizes(drag, answers)), place: None, moves: None };
     if (!container) {
         return { ...loose, isRefused: true };
     }
@@ -147,7 +169,7 @@ export function planAt(drag: Drag, answers: Answers, point: Point, isOutside: bo
     const free = (origin: Point) => {
         const carried = carriedTo(drag, point, origin, grid, freeSizes(drag, answers));
         const { left, top } = carried[drag.lead];
-        return { carried, at: { x: left - origin.x, y: top - origin.y }, place: carried, moves: [] };
+        return { carried, at: { x: left - origin.x, y: top - origin.y }, place: carried, moves: None };
     };
     const shown = { container, into: visiblePart(container), isRefused: false };
     const answer = answers.get(containerKey(container));
@@ -162,8 +184,13 @@ export function planAt(drag: Drag, answers: Answers, point: Point, isOutside: bo
         return { ...shown, ...loose, isRefused: true, problem: problem ?? undefined };
     }
     return slot.isFree
-        ? { ...shown, ...free(slot.origin ? { x: slot.origin.left, y: slot.origin.top } : originAt(container, point)), cell: container.cells?.length ? slot.zone : undefined }
-        : { ...shown, ...loose, place: slot.place, moves: slot.moves };
+        ? { ...shown, ...free(slot.origin ? { x: slot.origin.left, y: slot.origin.top } : originAt(container, point)), cell: cellOf(container, slot) }
+        : { ...shown, ...loose, place: slot.place, moves: slot.moves, backdrop: answer.result.backdrop ?? undefined };
+}
+
+// the cell itself: the zone of a slot at the side of a grid is larger.
+function cellOf({ cells }: Container, { origin, zone }: DropSlot): Bounds | undefined {
+    return cells?.length ? cells.find(cell => cell.left === origin?.left && cell.top === origin.top) ?? zone : undefined;
 }
 
 /** What letting go at a point does. */
