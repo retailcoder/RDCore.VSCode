@@ -16,6 +16,7 @@ import {
     type PageStrings,
     type Panels,
     type PanelTab,
+    type PictureFiles,
     type PropertiesResult,
     type SelectedPage,
     type ShowResult,
@@ -50,6 +51,7 @@ import {
 import { sameTable } from "./designerItems";
 import { type FlowHost, type Form, type NewFormHost, folderOfForm, newForm, openHandler, renameControl } from "./designerFlows";
 import { Names } from "./designerNames";
+import { type PictureHost, placePicture } from "./designerPictures";
 import { askName } from "./nameBox";
 
 const ViewType = "rdcore.formDesigner";
@@ -375,6 +377,19 @@ class RenamedForms implements vscode.Disposable {
     }
 }
 
+// the files as VS Code has them, on this machine or on the one its window is connected to. A Linux file system has regard to letter case.
+const pictureHost: PictureHost<vscode.Uri> = {
+    ignoresCase: process.platform !== "linux",
+    join: (folder, name) => vscode.Uri.joinPath(folder, name),
+    list: async folder => {
+        await vscode.workspace.fs.createDirectory(folder);
+        return (await vscode.workspace.fs.readDirectory(folder)).map(([name, type]) => ({ name, isFile: type === vscode.FileType.File }));
+    },
+    read: file => vscode.workspace.fs.readFile(file),
+    write: (file, content) => vscode.workspace.fs.writeFile(file, content),
+    remove: file => vscode.workspace.fs.delete(file, { useTrash: false }),
+};
+
 // how often a picture is asked for before the user is told that there is none.
 const ShowAttempts = 3;
 
@@ -382,6 +397,9 @@ const ShowAttempts = 3;
 function isOvertaken(error: unknown): boolean {
     return (error as { code?: unknown }).code === LSPErrorCodes.ContentModified;
 }
+
+/** Why what the user asked isn't done, in a sentence for them. */
+class Refusal extends Error {}
 
 function changing(): string {
     return vscode.l10n.t("The form's text was changing at the same time. Try again.");
@@ -445,6 +463,8 @@ class Designer {
     // who waits for the page to have entered what was typed, and how many of the user's changes the platform or VS Code refused.
     private readonly committing: (() => void)[] = [];
     private refusals = 0;
+    // whether the user is choosing a file.
+    private browsing = false;
     private readonly showing = new Latest(() => inTurn(this.document.uri.toString(), () => this.show()), error => this.failed(error));
     private readonly describing = new Latest(() => this.describe(), error => this.failed(error));
     private readonly listing = new Latest(() => this.listEvents(), error => this.failed(error));
@@ -601,6 +621,9 @@ class Designer {
                 break;
             case "rename":
                 this.act(() => this.renameInList(message.id, message.control, message.newName));
+                break;
+            case "browse":
+                await this.browse(message.controls, message.property, message.version);
                 break;
             case "fold":
                 await this.state.update(FoldedKey, withFold(this.folded, message.group, message.folded));
@@ -836,6 +859,78 @@ class Designer {
         } finally {
             this.keepingPanels = false;
         }
+    }
+
+    // the user chooses the file of a picture. What they do in the designer while the dialog is open is done without waiting for it.
+    private async browse(controls: readonly ControlId[], property: string, read: number): Promise<void> {
+        if (this.browsing) {
+            return;
+        }
+        this.browsing = true;
+        try {
+            const files = await this.inTurnOfActions(() => this.pictureFilesOf(controls, property));
+            const chosen = await vscode.window.showOpenDialog({
+                title: vscode.l10n.t("Choose a file for {0}", property), defaultUri: this.platform.uriOf(files.projectFolder),
+                canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: { [vscode.l10n.t("Pictures")]: [...files.extensions] },
+            });
+            // VS Code's own dialog takes the keyboard out of the page's fields: the user goes on from the property.
+            this.post({ type: "resume", property });
+            // the designer may be closed while the dialog is open.
+            if (chosen?.[0] && !this.disposed) {
+                this.act(() => this.setPicture(controls, property, chosen[0], read));
+            }
+        } catch (error) {
+            this.refusePicture(error);
+        } finally {
+            this.browsing = false;
+        }
+    }
+
+    // sets a picture to the file chosen, whose copy in the project goes when the form doesn't take it.
+    private async setPicture(controls: readonly ControlId[], property: string, chosen: vscode.Uri, read: number): Promise<void> {
+        const action = { kind: "set", controls, property, value: "" } as const;
+        let copy: vscode.Uri | undefined;
+        try {
+            if (this.isStale(action, read)) {
+                throw new Refusal(changing());
+            }
+            // the form may be in another folder since the dialog was opened.
+            const { projectFolder, copyFolder } = await this.pictureFilesOf(controls, property);
+            const placed = await placePicture(pictureHost, this.platform.uriOf(projectFolder), this.platform.uriOf(copyFolder), chosen).catch(error => {
+                this.platform.log(`The picture couldn't be copied: ${(error as Error).message}`);
+                throw new Refusal(vscode.l10n.t("The picture couldn't be copied to the project: {0}", (error as Error).message));
+            });
+            copy = placed.copy;
+            const { problem } = await this.change({ ...action, value: placed.path }, read);
+            if (problem !== null) {
+                throw new Refusal(problem);
+            }
+        } catch (error) {
+            this.refusePicture(error);
+            if (copy) {
+                await Promise.resolve(pictureHost.remove(copy)).catch(error => this.platform.log(`The copy of a picture couldn't be deleted: ${(error as Error).message}`));
+            }
+        }
+    }
+
+    // where the picture files of a property are, as the platform has it now.
+    private async pictureFilesOf(controls: readonly ControlId[], property: string): Promise<PictureFiles> {
+        const { properties, problem } = await this.requestOfText<PropertiesResult>(PropertiesMethod, { controls });
+        const files = properties.find(({ name }) => name === property)?.pictureFiles;
+        if (!files) {
+            throw new Refusal(problem ?? changing());
+        }
+        return files;
+    }
+
+    private refusePicture(error: unknown): void {
+        let problem = (error as Error).message;
+        if (!(error instanceof Refusal)) {
+            this.platform.log(`The form designer couldn't set a picture: ${problem}`);
+            problem = isOvertaken(error) ? changing() : problemOf(error);
+        }
+        this.refusals++;
+        this.post({ type: "pictureRefused", version: this.version, problem });
     }
 
     // a rename typed on the properties' Name line: the page is answered as for an edit.
@@ -1126,6 +1221,8 @@ function pageStrings(): PageStrings {
         colorOf: vscode.l10n.t("Color {0}"),
         pickColor: vscode.l10n.t("{0}, {1}: pick a color"),
         choicesOf: vscode.l10n.t("Values of {0}"),
+        choosePicture: vscode.l10n.t("Choose a file for {0}…"),
+        removePicture: vscode.l10n.t("Remove {0}"),
         fontName: vscode.l10n.t("Name"),
         fontSize: vscode.l10n.t("Size in points"),
         bold: vscode.l10n.t("Bold"),
