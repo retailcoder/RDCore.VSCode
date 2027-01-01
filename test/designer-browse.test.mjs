@@ -247,3 +247,12 @@ test("a picture is removed by its button, and by Delete anywhere in the row but 
     await designer.settle();
     assert.equal(designer.written(), "logo.png");
 });
+
+test("a file copied under the path the property has already draws the form again, though no text changes", async () => {
+    const unchanged = (method, params, hasFile) => (method.endsWith("/edit") ? { edits: [], select: [], problem: null } : answer(method, params, hasFile));
+    const designer = await withFiles({}, { answerOf: unchanged });
+    await designer.browse();
+    const before = designer.asked.filter(({ method }) => method === "show").length;
+    await designer.choose("/home/logo.png");
+    assert.deepEqual([designer.asked.filter(({ method }) => method === "show").length - before, designer.project()], [1, { "/lab/assets/logo.png": "logo" }]);
+});
