@@ -1,6 +1,6 @@
 // The form designer's page: the platform's picture with a box over each control, the list of the controls, and the properties of the selection.
 import "./designer.css";
-import { type ControlId, type DesignerItems, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type TextPosition, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, isPanelId, keepsPanels, keyOf, tabNumber, titleOf } from "../designer";
+import { type ControlId, type DesignerItems, type EditAction, type Bounds, type FormControl, type FormItself, type FromPage, type Move, type PageStrings, type Panels, type PanelTab, type PropertiesResult, type TextPosition, type ShowResult, type ToPage, DefaultPanels, NameProperty, controlsOn, isPanelId, keyOf, tabNumber, titleOf } from "../designer";
 import { Border } from "./border";
 import { el, format, setAttributes } from "./dom";
 import { Editing, setBox } from "./editing";
@@ -33,7 +33,7 @@ export class Page {
     readonly body = el("div", { class: "body" }, this.canvas);
     readonly folds = new Folds((group, folded) => this.post({ type: "fold", group, folded }));
     readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
-    readonly properties = new PropertyList(strings, (controls, property, value, font) => this.edit({ kind: "set", controls, property, value, font }),
+    readonly properties = new PropertyList(strings, (controls, property, value, font) => this.set({ kind: "set", controls, property, value, font }),
         (control, newName) => this.rename(control, newName), this.folds, (controls, property, was) => {
             const name = controls.length === 1 ? titleOf(this.all.get(keyOf(controls[0]))!) : format(strings.severalControls, controls.length);
             return this.editItems({ controls, property, ...newDialog(format(strings.itemsOf, property, name), was) });
@@ -66,14 +66,20 @@ export class Page {
     private canCode = false;
     /** Whether the platform has panels, which controls are dragged into. */
     canLayOut = false;
-    /** The version of the text the picture shows. */
-    shownVersion = 0;
-    // the last edit's refusal, and the version of the text it was for.
+    // the version of the text the picture shows, none before the first, and the version since which its panels have had their numbers.
+    private shownVersion = -1;
+    private panelsFrom = 0;
+    // the version of the text, as far as the editor has told.
+    private textVersion = 0;
+    // what the user did that goes by the picture, while the picture wasn't that of the text, in its order.
+    private waits: { readonly run: () => void; readonly choices: number }[] = [];
+    private isGoingOn = false;
+    // how many times the selection had been chosen when the user did what is being done.
+    private since = 0;
+    // the user leaves the designer once what waits is done.
+    private isLeaving = false;
+    // the last refusal, and the version of the text it was for.
     private refused: { version: number; problem: string } | undefined;
-    /** Whether an action that puts controls elsewhere, adds or removes some is on its way, or its picture is. */
-    isRearranging = false;
-    /** Whether the picture has yet to show where an action puts a control, a move in its container included: no drag begins on it. */
-    isBehind = false;
     /** Whether each control's turn in the order of the Tab key is shown beside it. */
     tabOrder = false;
 
@@ -89,6 +95,7 @@ export class Page {
     // the edits of this page that have no answer yet: VS Code makes the page again after it hid it, and an older page's answers aren't its own.
     // each with how many times the selection had been chosen then: an edit selects nothing once the user has chosen since.
     private readonly asked = new Map<number, number>();
+    // the user's own: what an edit selects is none of them.
     private choices = 0;
     // what the last edit selects, once a picture has it.
     private toSelect: readonly string[] | undefined;
@@ -269,7 +276,7 @@ export class Page {
     private editItems(open: OpenItems): Promise<void> {
         const { controls, property, was } = open;
         const dialog = this.dialog = askItems(this.strings, open,
-            (items, answered) => this.edit({ kind: "set", controls, property, value: null, items }, undefined, { was, answered }),
+            (items, answered) => this.set({ kind: "set", controls, property, value: null, items }, { was, answered }),
             now => {
                 this.openItems = now && { controls, property, ...now };
                 this.keep();
@@ -302,7 +309,111 @@ export class Page {
 
     /** The selected controls, as the last picture has them. */
     selected(): FormControl[] {
-        return this.selection.map(key => this.all.get(key)).filter(control => control !== undefined);
+        return this.controlsOf(this.selection);
+    }
+
+    private controlsOf(keys: readonly string[]): FormControl[] {
+        return keys.map(key => this.all.get(key)).filter(control => control !== undefined);
+    }
+
+    // whether a key is still that of the same control as in the picture of an older version: a panel's number may be another's.
+    private isStill(key: string, version: number): boolean {
+        return this.all.has(key) && (version >= this.panelsFrom || !isPanelId(this.all.get(key)!.control));
+    }
+
+    /** The selected controls for an action that may wait: those the last edit selects, or those there are now once the user has chosen others. */
+    meant(): () => FormControl[] {
+        const { choices, selection, shownVersion } = this;
+        return () => this.controlsOf(choices === this.choices ? this.selection : selection.filter(key => this.isStill(key, shownVersion)));
+    }
+
+    /** The user holds on to what is selected: an edit on its way selects nothing else. */
+    chosen(): void {
+        this.choices++;
+        this.toSelect = undefined;
+    }
+
+    /** Whether the picture is that of the latest text, with no edit unanswered: what goes by where the controls are waits until it is. */
+    get isCurrent(): boolean {
+        return this.asked.size === 0 && !this.editing.dropping.isHeld && this.shownVersion === this.textVersion;
+    }
+
+    get isWaiting(): boolean {
+        return this.waits.length > 0;
+    }
+
+    /** Does what goes by the picture: now, or on the picture of the latest text once it is there. */
+    whenCurrent(run: () => void): void {
+        this.waits.push({ run, choices: this.choices });
+        this.goOn();
+    }
+
+    /** What was being done goes by an old picture now: it is done again before the rest, on the next one. */
+    again(run: () => void): void {
+        this.waits.unshift({ run, choices: this.since });
+        this.goOn();
+    }
+
+    private goOn(): void {
+        if (this.isGoingOn) {
+            return;
+        }
+        this.isGoingOn = true;
+        while (this.isWaiting && this.isCurrent) {
+            const { run, choices } = this.waits.shift()!;
+            this.since = choices;
+            run();
+        }
+        this.isGoingOn = false;
+        this.editing.showWait(this.isWaiting);
+        if (this.isWaiting && this.asked.size === 0) {
+            this.post({ type: "picture" });
+        }
+        if (this.isLeaving && !this.isWaiting && !this.editing.dropping.isHeld) {
+            this.isLeaving = false;
+            this.post({ type: "committed" });
+        }
+    }
+
+    /** Gives up what waits, a drag that has yet to begin among it. */
+    giveUp(): void {
+        this.editing.gaveUp();
+        this.waits = [];
+        this.goOn();
+    }
+
+    /** Says that an action can't be done on the text there is now. */
+    refuse(): void {
+        this.refused = { version: this.textVersion, problem: strings.textChanged };
+        this.say(strings.textChanged);
+    }
+
+    /** The user is about to leave: what was typed is entered, and what waits is done first. */
+    commit(): void {
+        // a text field enters what it has as it loses the focus, which it gets back.
+        const field = document.activeElement;
+        if (field instanceof HTMLInputElement) {
+            field.blur();
+            field.focus();
+        }
+        this.isLeaving = true;
+        this.goOn();
+    }
+
+    /** The editor has another text. */
+    textChanged(version: number): void {
+        this.textVersion = Math.max(this.textVersion, version);
+        this.editing.textChanged();
+    }
+
+    /** The platform gave no picture, and the editor has stopped asking for one: the next action that waits has it ask again. */
+    notShown(problem: string): void {
+        this.say(problem);
+        // an edit on its way has its own picture to come.
+        if (this.asked.size === 0) {
+            this.editing.dropping.settled();
+            this.giveUp();
+        }
     }
 
     idsOf(keys: readonly string[]): ControlId[] {
@@ -324,10 +435,11 @@ export class Page {
     }
 
     /** Selects controls, none for the form, and asks for their properties; a control on a page that isn't shown has its page shown. */
-    choose(keys: readonly string[], { reveal = true, focus = false } = {}): void {
+    choose(keys: readonly string[], { reveal = true, focus = false, isByUser = true } = {}): void {
         this.selection = [...keys];
-        this.choices++;
-        this.toSelect = undefined;
+        if (isByUser) {
+            this.chosen();
+        }
         this.keep();
         this.post({ type: "select", controls: this.idsOf(keys), reveal });
         const last = this.selected().at(-1);
@@ -379,10 +491,11 @@ export class Page {
                 this.show(waiting);
             }
         }
+        this.goOn();
     }
 
-    /** Asks the platform for an edit, of the text the picture shows unless it is for another version. What a move changes is shown at once. */
-    edit(action: EditAction, version = this.shownVersion, dialog?: { readonly was: DesignerItems; readonly answered: (problem: string | null) => boolean }): void {
+    /** Asks the platform for an edit, of the text the picture shows. What a move changes is shown at once. */
+    edit(action: EditAction, dialog?: { readonly was: DesignerItems; readonly answered: (problem: string | null) => boolean }): void {
         this.hold();
         this.toSelect = undefined;
         if (action.kind === "place") {
@@ -393,20 +506,24 @@ export class Page {
                 this.form = { ...this.form, bounds: { ...this.form.bounds, width: size.width, height: size.height } };
             }
         }
-        this.isRearranging ||= !keepsPanels(action);
-        this.isBehind ||= this.isRearranging || action.kind === "place";
-        this.asked.set(++this.lastEdit, this.choices);
+        this.asked.set(++this.lastEdit, this.since);
         if (dialog) {
             this.waiters.set(this.lastEdit, dialog.answered);
         }
-        this.post({ type: "edit", id: this.lastEdit, action, version, was: dialog?.was });
+        this.post({ type: "edit", id: this.lastEdit, action, version: this.shownVersion, was: dialog?.was });
+    }
+
+    // a value goes by no place: it waits for no picture.
+    private set(...edit: Parameters<Page["edit"]>): void {
+        this.since = this.choices;
+        this.edit(...edit);
     }
 
     // a rename is answered as an edit: what is shown waits for it.
     private rename(control: ControlId | null, newName: string): void {
         // a panel that has no name isn't in the code: its first name is a property like another.
         if (isPanelId(control)) {
-            this.edit({ kind: "set", controls: [control!], property: NameProperty, value: newName });
+            this.set({ kind: "set", controls: [control!], property: NameProperty, value: newName });
             return;
         }
         this.hold();
@@ -462,6 +579,7 @@ export class Page {
             this.properties.hold(false);
         }
         this.newest = Math.max(this.newest, version);
+        this.textVersion = Math.max(this.textVersion, version);
         this.refused = problem ? { version, problem } : undefined;
         if (problem) {
             this.controls = this.drawn;
@@ -471,7 +589,7 @@ export class Page {
         }
         // a refused drop goes back, and one that changed nothing has no new picture to wait for.
         if (problem || version === this.shownVersion) {
-            this.arranged();
+            this.editing.dropping.settled();
         }
         if (!problem && id === this.lastEdit && choices === this.choices) {
             this.toSelect = select.map(keyOf);
@@ -485,18 +603,6 @@ export class Page {
         if (problem && !inDialog) {
             this.say(problem);
         }
-    }
-
-    /** The picture has what the last actions did, or never will. */
-    arranged(): void {
-        // an action that was done, and has no picture: what shows is out of date until the next one.
-        this.catchUp(this.newest > this.shownVersion);
-        this.editing.dropping.settled();
-    }
-
-    private catchUp(isBehind: boolean): void {
-        this.isRearranging = this.isBehind = isBehind;
-        this.editing.showWait(false);
     }
 
     /** Draws the boxes where moves put them, with what is in a container that moves; no move puts each back in its place. */
@@ -528,7 +634,7 @@ export class Page {
     }
 
     private show({ version, panelsFrom, result }: NonNullable<Page["waiting"]>): void {
-        this.catchUp(false);
+        this.textVersion = Math.max(this.textVersion, version);
         this.pictureProblem = result.problem;
         // the picture of the text an edit was refused for doesn't take the reason away.
         this.say(result.problem ?? (this.refused && version <= this.refused.version ? this.refused.problem : null));
@@ -548,12 +654,17 @@ export class Page {
 
         // a document that can't be drawn keeps the last picture, with the sentence above it.
         if (!result.picture) {
-            this.arranged();
+            this.editing.dropping.settled();
+            // nothing waits for a picture that the text there is doesn't have.
+            if (version === this.textVersion) {
+                this.giveUp();
+            }
             return;
         }
 
-        const keptPanels = this.shownVersion >= panelsFrom;
+        const before = this.shownVersion;
         this.shownVersion = version;
+        this.panelsFrom = panelsFrom;
         const { png, scale } = result.picture;
         const [width, height] = [result.picture.width / scale, result.picture.height / scale];
         this.image.src = `data:image/png;base64,${png}`;
@@ -569,7 +680,7 @@ export class Page {
         this.all = byKey(this.controls);
         const kept = first && this.selectionByName
             ? this.selection.map(name => this.controls.find(control => titleOf(control) === name)).filter(control => control !== undefined).map(control => keyOf(control.control))
-            : this.selection.filter(key => this.all.has(key) && (keptPanels || !isPanelId(this.all.get(key)!.control)));
+            : this.selection.filter(key => this.isStill(key, before));
         this.drawBoxes();
         this.drawGrid();
         this.drawList();
@@ -577,10 +688,10 @@ export class Page {
         this.toSelect = undefined;
         const isOther = toSelect !== undefined && (toSelect.length !== this.selection.length || toSelect.some(key => !this.selection.includes(key)));
         if (toSelect?.length && isOther && !this.properties.isTyping && toSelect.every(key => this.all.has(key))) {
-            this.choose(toSelect, { focus: !this.side.contains(document.activeElement) });
+            this.choose(toSelect, { focus: !this.side.contains(document.activeElement), isByUser: false });
         } else if (kept.length !== this.selection.length || (first && kept.length > 0)) {
             // a selection kept from before the page was made again is asked about, as one just chosen.
-            this.choose(kept, { reveal: false });
+            this.choose(kept, { reveal: false, isByUser: false });
         } else {
             this.keep();
             this.drawSelection();
@@ -787,16 +898,9 @@ page.surface.addEventListener("keydown", event => {
 
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     switch (data.type) {
-        case "commit": {
-            // a text field enters what it has as it loses the focus, which it gets back.
-            const field = document.activeElement;
-            if (field instanceof HTMLInputElement) {
-                field.blur();
-                field.focus();
-            }
-            page.post({ type: "committed" });
+        case "commit":
+            page.commit();
             break;
-        }
         case "platform":
             page.canLayOut = data.canLayOut ?? false;
             page.editing.enable(data.canEdit, data.canCode);
@@ -811,17 +915,19 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             page.shown(data.version, data.panelsFrom ?? 0, data.result);
             break;
         case "changed":
-            page.editing.textChanged();
+            page.textChanged(data.version);
             break;
         case "slots":
-            page.editing.dropping.answered(data.id, data.version, data.result);
+            page.editing.dropping.answered(data.id, data.result);
             break;
         case "edited":
             page.edited(data.id, data.version, data.select, data.problem);
             break;
         case "problem":
-            page.arranged();
             page.say(data.problem);
+            break;
+        case "notShown":
+            page.notShown(data.problem);
             break;
         case "handled":
             page.handled(data.problem);

@@ -368,6 +368,14 @@ class RenamedForms implements vscode.Disposable {
     }
 }
 
+// how often a picture is asked for before the user is told that there is none.
+const ShowAttempts = 3;
+
+// the platform gave up on an answer, as it was asked about another text meanwhile.
+function isOvertaken(error: unknown): boolean {
+    return (error as { code?: unknown }).code === LSPErrorCodes.ContentModified;
+}
+
 function changing(): string {
     return vscode.l10n.t("The form's text was changing at the same time. Try again.");
 }
@@ -456,7 +464,7 @@ class Designer {
                 if (event.document === this.document) {
                     this.names.changed(this.document.getText());
                     this.forgetPanels();
-                    this.refresh();
+                    this.changed();
                 } else if (event.document.uri.toString() === this.form.moduleUri) {
                     this.listing.ask();
                 }
@@ -485,13 +493,18 @@ class Designer {
         return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
     }
 
-    // a panel's number, and a slot's, are good for one text: the page gives up a drag, and what was selected by its number isn't any more.
+    // a panel's number is good for one text: what was selected by its number isn't any more.
     private forgetPanels(): void {
         if (!this.keepingPanels) {
             this.panelsFrom = this.version;
             this.selection = this.selection.filter(control => !isPanelId(control));
-            this.post({ type: "changed" });
         }
+    }
+
+    // the page hears of every version of the text at once: what it shows is out of date from then on.
+    private changed(): void {
+        this.post({ type: "changed", version: this.version });
+        this.refresh();
     }
 
     get uri(): vscode.Uri {
@@ -575,6 +588,9 @@ class Designer {
                 break;
             case "drop":
                 await this.findSlots(message);
+                break;
+            case "picture":
+                this.showing.askOnce();
                 break;
             case "rename":
                 this.act(() => this.renameInList(message.id, message.control, message.newName));
@@ -703,7 +719,7 @@ class Designer {
         if (!this.disposed) {
             this.moduleWatch.dispose();
             this.moduleWatch = this.watchModule();
-            this.refresh();
+            this.changed();
         }
     }
 
@@ -727,7 +743,7 @@ class Designer {
     }
 
     // the page is always answered: it shows no new picture until it is.
-    private async edit(id: number, action: EditAction, version?: number, was?: DesignerItems): Promise<void> {
+    private async edit(id: number, action: EditAction, version: number, was?: DesignerItems): Promise<void> {
         let select: readonly ControlId[] = [];
         let problem: string | null;
         try {
@@ -745,32 +761,27 @@ class Designer {
         }
     }
 
-    // where the page's controls can go in a container, in the text as what the user did before the drag leaves it. The page is always answered.
-    private async findSlots({ id, version, container, page, controls, className }: FromPage & { readonly type: "drop" }): Promise<void> {
-        await this.acting;
-        const asked = this.version;
+    // where the page's controls can go in a container. The page is always answered, and a text that changes meanwhile ends its drag.
+    private async findSlots({ id, container, page, controls, className }: FromPage & { readonly type: "drop" }): Promise<void> {
         let result: DropResult;
         try {
-            result = version < this.panelsFrom && namesPanel({ container, controls })
-                ? { slots: [], problem: changing() }
-                : this.names.slots(await this.requestOfText<DropResult>(DropMethod, {
-                    designerVersion: LayoutVersion, container, page, controls, className, scale: this.scale, pages: this.pages,
-                } as AboutControls));
+            result = this.names.slots(await this.requestOfText<DropResult>(DropMethod, {
+                designerVersion: LayoutVersion, container, page, controls, className, scale: this.scale, pages: this.pages,
+            } as AboutControls));
         } catch (error) {
             this.platform.log(`The form designer couldn't ask where controls go: ${(error as Error).message}`);
-            result = { slots: [], problem: (error as { code?: unknown }).code === LSPErrorCodes.ContentModified ? changing() : problemOf(error) };
+            result = { slots: [], problem: isOvertaken(error) ? changing() : problemOf(error) };
         }
-        this.post({ type: "slots", id, version: asked, result });
+        this.post({ type: "slots", id, result });
     }
 
-    // whether an action names a slot, or a panel, by the number it had in another text.
+    // whether an action has places of another text, or names a panel by the number it had there: a value, or a control to delete, has neither.
     private isStale(action: EditAction, read: number): boolean {
-        const slot = action.kind === "add" || action.kind === "move" ? action.slot : null;
-        return (typeof slot === "number" && read !== this.version) || (read < this.panelsFrom && namesPanel({ action }));
+        return (read !== this.version && action.kind !== "set" && action.kind !== "delete") || (read < this.panelsFrom && namesPanel({ action }));
     }
 
-    private async change(action: EditAction, read = this.version): Promise<{ select: readonly ControlId[]; problem: string | null }> {
-        // an answer to a text that changed meanwhile, by typing beside the designer, is asked again, unless the action's numbers were for that text.
+    private async change(action: EditAction, read: number): Promise<{ select: readonly ControlId[]; problem: string | null }> {
+        // an answer to a text that changed meanwhile, by typing beside the designer, is asked again, unless the action went by that text.
         for (let attempt = 0; attempt < 3 && !this.isStale(action, read); attempt++) {
             const { version } = this.document;
             const result = await this.requestOfText<EditResult>(EditMethod, { action });
@@ -900,13 +911,28 @@ class Designer {
             : undefined;
     }
 
+    // a picture that fails is asked for again at once, a few times; then the page is told, and has it asked for when the user needs it.
     private async show(): Promise<void> {
-        const problem = await this.unavailable();
-        if (problem) {
-            this.post({ type: "problem", problem });
-            return;
+        for (let attempt = 1; ; attempt++) {
+            const { version } = this;
+            try {
+                const problem = await this.unavailable();
+                return problem ? this.post({ type: "notShown", problem }) : await this.draw();
+            } catch (error) {
+                // another text has its own picture to come.
+                if (this.version !== version) {
+                    return;
+                }
+                this.platform.log(`The form designer couldn't show the form: ${(error as Error).message}`);
+                if (attempt === ShowAttempts) {
+                    this.post({ type: "notShown", problem: isOvertaken(error) ? changing() : problemOf(error) });
+                    return;
+                }
+            }
         }
+    }
 
+    private async draw(): Promise<void> {
         const { version } = this;
         const { state } = this.names;
         const result = await this.requestOfText<ShowResult>(ShowMethod, { designerVersion: LayoutVersion, scale: this.scale, pages: this.pages });
@@ -946,7 +972,7 @@ class Designer {
 
     private failed(error: unknown): void {
         // the text the platform was asked about is no longer the latest: the last picture stays, and the latest text's follows.
-        if ((error as { code?: unknown }).code === LSPErrorCodes.ContentModified) {
+        if (isOvertaken(error)) {
             return;
         }
 
@@ -1031,6 +1057,13 @@ class Latest {
         }
     }
 
+    /** Asks, unless an answer is on its way. */
+    askOnce(): void {
+        if (!this.running) {
+            this.ask();
+        }
+    }
+
     private async loop(): Promise<void> {
         this.running = true;
         while (this.wanted) {
@@ -1112,6 +1145,7 @@ function pageStrings(): PageStrings {
         tabOrder: vscode.l10n.t("Tab order"),
         tabStop: vscode.l10n.t("tab order {0}"),
         renamingForm: vscode.l10n.t("Renaming the form…"),
-        waiting: vscode.l10n.t("Waiting for the platform. Try again when the form is up to date."),
+        waiting: vscode.l10n.t("Waiting for the platform. What you did is done once the form is up to date."),
+        textChanged: changing(),
     };
 }

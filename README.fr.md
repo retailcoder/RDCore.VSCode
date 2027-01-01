@@ -134,6 +134,7 @@ RDCore v0.8.0-alpha ou une version ultérieure ajoute une icône pour chaque con
 - **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
+- **Agir avant que l'image soit redessinée :** vous n'avez pas à l'attendre. Ce que vous faites sur l'image, comme un glissement ou une touche fléchée, s'applique dès que l'image du dernier texte est là. Échap y renonce.
 
 Les touches sur l'image sont :
 
@@ -153,7 +154,7 @@ Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alig
 Un `StackPanel`, un `WrapPanel`, un `DockPanel` et un `GridPanel` placent les contrôles qu'ils contiennent. Avec une plateforme qui décrit ses panneaux au concepteur, vous y glissez des contrôles, les en sortez et les déplacez à l'intérieur :
 
 - **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira, et les autres contrôles lui font de la place. Quand la plateforme n'a pas d'image du panneau pour cela, des cadres en tirets montrent où ils vont. Dans un panneau très rempli, seule la place est affichée.
-- **Relâcher** y met le contrôle, même quand les cadres ne sont pas encore affichés. Échap remet tout en place, comme le fait un changement du texte du formulaire.
+- **Relâcher** y met le contrôle, même quand les cadres ne sont pas encore affichés. Échap remet tout en place.
 - **Nouveaux contrôles :** glissez un outil dans un panneau, ou cliquez sur l'outil puis sur le panneau, et le contrôle va dedans. Dessinez le contrôle par-dessus un panneau, et il se place au-dessus, dans ce qui contient le panneau, à l'endroit et de la taille que vous avez dessinés. Glissez-le pour le mettre dans le panneau.
 - **Places libres :** dans une cellule d'un `GridPanel` et au milieu d'un `DockPanel`, le contrôle va où vous le déposez, le long de la grille.
 - **Un conteneur qui ne peut pas recevoir un contrôle** a un cadre rouge, et la raison est à côté du pointeur.

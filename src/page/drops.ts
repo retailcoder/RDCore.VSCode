@@ -6,12 +6,6 @@ import { type Point, ancestorsOf, has, originAt, snap, touched } from "./layout"
 /** The form or a control of it, as something that holds controls. */
 export type Container = FormControl | FormItself;
 
-/** What the platform answered about a container, for the text of a version. */
-export interface Answer {
-    readonly version: number;
-    readonly result: DropResult;
-}
-
 type Size = Pick<Bounds, "width" | "height">;
 
 /** One drag: the form as it was when it began, and what is dragged. */
@@ -31,7 +25,7 @@ export interface Drag {
 }
 
 /** What the platform was asked during a drag, by container (containerKey): nothing yet, or its answer. */
-export type Answers = ReadonlyMap<string, Answer | undefined>;
+export type Answers = ReadonlyMap<string, DropResult | undefined>;
 
 /** What a drag shows with the mouse at a point. */
 export interface Plan {
@@ -64,11 +58,11 @@ export interface Piece {
 // one list for every plan without places or moves: what is drawn of it is the same.
 const None: readonly never[] = [];
 
-/** What letting go does: nothing, wait for the platform's answer, or an action, sent for a version of the text; and where the controls are until then. */
+/** What letting go does: nothing, wait for the platform's answer, or an action, and where the controls are until then. */
 export type Release =
     | { readonly kind: "none"; readonly problem?: string }
     | { readonly kind: "wait" }
-    | { readonly kind: "send"; readonly action: EditAction; readonly version?: number; readonly landing: readonly Bounds[] };
+    | { readonly kind: "send"; readonly action: EditAction; readonly landing: readonly Bounds[] };
 
 /** A container and the page of it that shows: the platform is asked about each once. */
 export function containerKey(container: Container): string {
@@ -148,7 +142,7 @@ function carriedTo({ starts, lead, from }: Drag, point: Point, origin: Point | u
 // the size of each dragged control where it is free: its panel's no more. It is the same in every free place, so any answer that has one tells it.
 function freeSizes({ starts }: Drag, answers: Answers): readonly Size[] | undefined {
     for (const answer of answers.values()) {
-        const place = answer?.result.slots.find(slot => slot.isFree && slot.place.length === starts.length)?.place;
+        const place = answer?.slots.find(slot => slot.isFree && slot.place.length === starts.length)?.place;
         if (place) {
             return place;
         }
@@ -178,14 +172,14 @@ export function planAt(drag: Drag, answers: Answers, point: Point, isOutside: bo
         return { ...shown, ...(container.placesControls ? loose : free(originAt(container, point))) };
     }
 
-    const { problem } = answer.result;
-    const slot = problem === null ? slotAt(answer.result, point) : undefined;
+    const { problem } = answer;
+    const slot = problem === null ? slotAt(answer, point) : undefined;
     if (!slot) {
         return { ...shown, ...loose, isRefused: true, problem: problem ?? undefined };
     }
     return slot.isFree
         ? { ...shown, ...free(slot.origin ? { x: slot.origin.left, y: slot.origin.top } : originAt(container, point)), cell: cellOf(container, slot) }
-        : { ...shown, ...loose, place: slot.place, moves: slot.moves, backdrop: answer.result.backdrop ?? undefined };
+        : { ...shown, ...loose, place: slot.place, moves: slot.moves, backdrop: answer.backdrop ?? undefined };
 }
 
 // the cell itself: the zone of a slot at the side of a grid is larger.
@@ -201,7 +195,7 @@ export function releaseAt(drag: Drag, answers: Answers, point: Point, isOutside:
     }
 
     const answer = answers.get(containerKey(container));
-    const slot = answer && slotAt(answer.result, point);
+    const slot = answer && slotAt(answer, point);
     const stays = staysIn(drag, container);
     if (!stays && !slot) {
         return { kind: "wait" };
@@ -225,7 +219,7 @@ export function releaseAt(drag: Drag, answers: Answers, point: Point, isOutside:
             kind: "add", className: drag.tool.className, container: control, page, slot: slot!.slot, left, top, width: null, height: null,
         }
         : { kind: "move", controls: drag.dragged.map(one => one.control), container: control, page, slot: slot!.slot, left, top };
-    return { kind: "send", action, version: answer!.version, landing };
+    return { kind: "send", action, landing };
 }
 
 function sameBox(a: Bounds, b: Bounds): boolean {

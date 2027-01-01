@@ -44,7 +44,7 @@
   "Write a procedure for {0}": "Écrire une procédure pour {0}",
   "default event": "événement par défaut",
   "Renaming the form…": "Changement du nom du formulaire…",
-  "Waiting for the platform. Try again when the form is up to date.": "En attente de la plateforme. Réessayez quand le formulaire sera à jour.",
+  "Waiting for the platform. What you did is done once the form is up to date.": "En attente de la plateforme. Ce que vous avez fait s'appliquera dès que le formulaire sera à jour.",
   "(default)": "(par défaut)",
   "has a procedure": "a une procédure",
   "{0}: choose a font": "{0} : choisir une police",

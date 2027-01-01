@@ -21,15 +21,18 @@ interface Drag {
     drop(by: Point, event: PointerEvent): void;
     /** Puts back what the drag showed. */
     end(): void;
-    /** Whether it goes by places that are good for one text only: another text ends it. */
-    readonly isForOneText?: boolean;
 }
 
-/** The mouse is down, from a point: once it is a drag, that starts, and only then does it read where the controls are. */
+/** The mouse is down, from a point: once it is a drag, that starts on the picture of the latest text, and only then reads where the controls are. */
 interface Press {
     readonly from: Point;
     /** Nothing, when what the mouse was pressed on is gone. */
     start(): Drag | undefined;
+    /** Where the mouse is, or was let go. */
+    last: PointerEvent;
+    isDrag?: boolean;
+    isUp?: boolean;
+    isGivenUp?: boolean;
 }
 
 export class Editing {
@@ -38,6 +41,8 @@ export class Editing {
     private snapping = true;
     private armed: ToolboxClass | undefined;
     private press: Press | undefined;
+    // does again what goes by the picture now, a drag or a click with a tool.
+    private again = () => {};
     private drag: Drag | undefined;
     private dragging = false;
     // the control the mouse was pressed on: its handles may be under the mouse by the time the click ends.
@@ -61,8 +66,6 @@ export class Editing {
     }));
     private readonly rubber = el("div", { class: "rubber" });
     private readonly measure = el("div", { class: "measure" });
-    // the user tried to drag on a picture that is out of date; it is said then, and not at each drop, where it would only flash.
-    private hasToWait = false;
     private readonly waitingText = el("span", { class: "waiting-text", role: "status" });
     private readonly ghost = el("div", { class: "ghost" });
     readonly dropping: Dropping;
@@ -112,8 +115,8 @@ export class Editing {
             }
         });
         surface.addEventListener("keydown", event => this.key(event), { capture: true });
-        surface.addEventListener("keyup", () => this.sendSteps());
-        surface.addEventListener("focusout", () => this.sendSteps());
+        surface.addEventListener("keyup", () => this.endSteps());
+        surface.addEventListener("focusout", () => this.endSteps());
         // a press with a drag under way: its release never came here, as when VS Code lost the mouse meanwhile.
         window.addEventListener("pointerdown", () => this.press && this.cancel(), { capture: true });
         window.addEventListener("pointermove", event => this.pointerMoved(event));
@@ -121,10 +124,11 @@ export class Editing {
         window.addEventListener("pointercancel", () => this.cancel());
         window.addEventListener("keydown", event => {
             // an open dialog takes Escape itself.
-            if (event.key === "Escape" && (this.press || this.armed || this.dropping.isHeld) && !(event.target as HTMLElement).closest?.("dialog")) {
+            if (event.key === "Escape" && (this.press || this.armed || this.dropping.isHeld || page.isWaiting) && !(event.target as HTMLElement).closest?.("dialog")) {
                 event.preventDefault();
                 event.stopPropagation();
-                this.cancel();
+                page.giveUp();
+                this.cancelAll();
                 this.arm(undefined);
             }
         }, { capture: true });
@@ -147,7 +151,7 @@ export class Editing {
                 this.page.body.prepend(this.toolbox, this.page.toolboxBorder.element);
             }
         } else {
-            this.cancel();
+            this.cancelAll();
             this.toolbar.remove();
             this.toolbox.remove();
             this.page.toolboxBorder.element.remove();
@@ -240,7 +244,7 @@ export class Editing {
 
     private begin(event: PointerEvent, start: Press["start"]): void {
         this.dragging = false;
-        this.press = { from: { x: event.clientX, y: event.clientY }, start };
+        this.press = { from: { x: event.clientX, y: event.clientY }, start, last: event };
     }
 
     private pressed(event: PointerEvent): void {
@@ -250,13 +254,7 @@ export class Editing {
             return;
         }
 
-        if (this.dropping.isHeld) {
-            // the last drop has the platform's answer to wait for, and this press does nothing: not even its click.
-            this.dragging = true;
-            this.showWait(true);
-            return;
-        }
-        this.sendSteps();
+        this.endSteps();
         const { page, armed } = this;
         const at = this.pointOf(event);
         const handle = (event.target as HTMLElement).dataset.handle as Handle | undefined;
@@ -264,23 +262,23 @@ export class Editing {
             this.begin(event, () => this.drawDrag(armed, at));
         } else if (handle) {
             const held = page.seen(page.selection.at(-1) ?? "");
-            this.begin(event, () => this.resizeDrag(handle, held));
+            page.chosen();
+            const meant = page.meant();
+            this.begin(event, () => this.resizeDrag(handle, held, meant()));
         } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
             const key = page.keyAt(event.target);
             if (key === undefined) {
                 this.begin(event, () => this.selectDrag(at));
             } else {
                 const held = page.seen(key)!;
-                if (!page.selection.includes(key)) {
+                if (page.selection.includes(key)) {
+                    page.chosen();
+                } else {
                     page.choose([key], { focus: true });
                 }
                 this.pressedOn = key;
-                if (page.canLayOut) {
-                    this.begin(event, () => this.dropDrag(at, held));
-                } else {
-                    const drag = this.moveDrag(page.all.get(key)!);
-                    this.begin(event, () => drag);
-                }
+                const meant = page.meant();
+                this.begin(event, () => (page.canLayOut ? this.dropDrag(at, held, meant()) : this.moveDrag(held, meant())));
             }
         }
     }
@@ -298,20 +296,40 @@ export class Editing {
     }
 
     private follow(press: Press, event: PointerEvent): void {
-        if (!this.drag) {
-            if (!isFar(press, event) || this.hasToCatchUp()) {
-                return;
-            }
-            this.dragging = true;
-            this.drag = press.start();
-            if (!this.drag) {
-                this.press = undefined;
-                return;
-            }
-            this.page.hold();
-            document.body.setPointerCapture(event.pointerId);
+        press.last = event;
+        if (this.drag) {
+            this.drag.move(distance(press, event), event);
+        } else if (!press.isDrag && isFar(press, event)) {
+            press.isDrag = this.dragging = true;
+            this.page.whenCurrent(() => this.startDrag(press));
         }
-        this.drag.move(distance(press, event), event);
+    }
+
+    // a drag that waited goes on from where the mouse is, or lands where it was let go.
+    private startDrag(press: Press): void {
+        if (press.isGivenUp) {
+            return;
+        }
+        this.again = () => this.startDrag(press);
+        const drag = press.start();
+        if (!drag) {
+            press.isGivenUp = true;
+            this.page.refuse();
+            return;
+        }
+        this.page.hold();
+        if (press.isUp) {
+            this.land(press, drag);
+        } else {
+            this.drag = drag;
+            document.body.setPointerCapture(press.last.pointerId);
+            drag.move(distance(press, press.last), press.last);
+        }
+    }
+
+    private land(press: Press, drag: Drag): void {
+        drag.drop(distance(press, press.last), press.last);
+        this.finish(drag);
     }
 
     private released(event: PointerEvent): void {
@@ -320,24 +338,21 @@ export class Editing {
             return;
         }
 
-        if (!this.drag) {
-            // the picture a drag waited for may have come since the mouse last moved.
-            this.follow(press, event);
-        }
+        this.follow(press, event);
         const { drag } = this;
         this.press = this.drag = this.pressedOn = undefined;
+        press.isUp = true;
         if (drag) {
-            drag.drop(distance(press, event), event);
-            this.finish(drag);
-        } else if (isFar(press, event)) {
-            // a drag that couldn't begin isn't a click either.
-            this.dragging = true;
+            this.land(press, drag);
+        } else if (press.isDrag) {
+            // it waits, with the tool it draws: the next press is another's.
+            this.arm(undefined);
         } else if (this.armed && page.surface.contains(event.target as Node)) {
             // a click with a tool chosen puts its control there, in its own size.
             this.dragging = true;
-            if (!this.hasToCatchUp()) {
-                this.add(this.armed, this.pointOf(event));
-            }
+            const [tool, at] = [this.armed, this.pointOf(event)];
+            this.arm(undefined);
+            page.whenCurrent(() => this.add(tool, at));
         } else if (pressedOn !== undefined) {
             this.dragging = true;
             if (page.selection.length > 1 && page.selection.includes(pressedOn)) {
@@ -346,23 +361,13 @@ export class Editing {
         }
     }
 
-    // the last action is about to move what the mouse is on: nothing goes by where the controls are until the picture shows it.
-    private hasToCatchUp(): boolean {
-        const { canLayOut, isBehind } = this.page;
-        if (canLayOut && isBehind) {
-            this.showWait(true);
-        }
-        return canLayOut && isBehind;
-    }
-
-    /** Says that a drag has to wait, once one was tried, for as long as the last drop is on its way. */
-    showWait(wasTried = this.hasToWait): void {
-        this.hasToWait = wasTried && (this.page.isBehind || this.dropping.isHeld);
-        const text = this.hasToWait ? this.page.strings.waiting : "";
+    /** Says that what the user did waits for the picture. */
+    showWait(isWaiting: boolean): void {
+        const text = isWaiting ? this.page.strings.waiting : "";
         if (this.waitingText.textContent !== text) {
             this.waitingText.textContent = text;
         }
-        this.page.surface.classList.toggle("waiting", this.hasToWait);
+        this.page.surface.classList.toggle("waiting", isWaiting);
     }
 
     /** Whether the click that follows a press has nothing left to do: a drag, or the press itself, did its work. */
@@ -372,20 +377,47 @@ export class Editing {
         return took;
     }
 
-    /** The form's text is another one. A drag that has only been pressed begins on the picture of that text. */
+    /** The form's text is another one: a drag goes back until its picture is there, and so does a drop that waits for the platform's answer. */
     textChanged(): void {
-        if (this.drag?.isForOneText || this.dropping.isHeld) {
+        const { drag } = this;
+        if (drag || this.dropping.isHeld) {
+            this.drag = undefined;
+            this.dropping.cancel();
+            if (drag) {
+                this.finish(drag);
+            }
+            this.page.again(this.again);
+        }
+        if (this.stepped) {
+            this.dropSteps();
+            this.page.refuse();
+        }
+    }
+
+    /** What waits is given up: so is a drag that has yet to begin. */
+    gaveUp(): void {
+        if (this.press?.isDrag && !this.drag) {
             this.cancel();
         }
     }
 
+    // ends the drag of the mouse's button.
     private cancel(): void {
-        const { drag } = this;
+        const { press, drag } = this;
         this.press = this.drag = undefined;
-        this.dropping.cancel();
+        if (press) {
+            press.isGivenUp = true;
+        }
         if (drag) {
+            this.dropping.cancel();
             this.finish(drag);
         }
+    }
+
+    // that one, and a drop that waits for the platform's answer.
+    private cancelAll(): void {
+        this.cancel();
+        this.dropping.cancel();
     }
 
     private finish(drag: Drag): void {
@@ -403,11 +435,17 @@ export class Editing {
         return originFor(control, (control.parent && this.page.all.get(keyOf(control.parent))) || this.page.form);
     }
 
-    private moveDrag(lead: FormControl): Drag {
+    // the controls go where the mouse takes the box it was pressed on, which may have been drawn elsewhere then.
+    private moveDrag(held: FormControl, selected: readonly FormControl[]): Drag | undefined {
         const { page } = this;
-        const controls = movable(page.selected(), page.all);
+        const lead = this.nowOf(held, selected);
+        if (!lead) {
+            return undefined;
+        }
+        const controls = movable(selected, page.all);
         const front = controls.includes(lead) ? lead : controls.find(control => ancestorsOf(lead, page.all).includes(control)) ?? controls[0];
-        const movesBy = (by: Point) => (front ? moved(front, controls, by, this.originFor(front), this.grid) : []);
+        const [x, y] = [held.bounds.left - lead.bounds.left, held.bounds.top - lead.bounds.top];
+        const movesBy = (by: Point) => (front ? moved(front, controls, { x: by.x + x, y: by.y + y }, this.originFor(front), this.grid) : []);
         // the boxes carry their part of the picture along.
         const carried = controls.map(control => page.box(keyOf(control.control))).filter(box => box !== undefined);
         return {
@@ -440,24 +478,22 @@ export class Editing {
 
     // the control the mouse was pressed on, as the picture has it now: a rename may have given it another name since, and a panel that goes by its
     // number may have another one.
-    private nowOf({ control }: FormControl): FormControl | undefined {
-        const { selection, all } = this.page;
+    private nowOf({ control }: FormControl, selected: readonly FormControl[]): FormControl | undefined {
         const key = keyOf(control);
-        const isRenamed = !isPanelId(control) && !all.has(key) && selection.length === 1;
-        return selection.includes(key) ? all.get(key) : isRenamed ? all.get(selection[0]) : undefined;
+        const isRenamed = !isPanelId(control) && !this.page.all.has(key) && selected.length === 1;
+        return isRenamed ? selected[0] : selected.find(one => keyOf(one.control) === key);
     }
 
     // on a platform that has panels, the controls go into the container they are dragged to. The mouse was pressed on a box where it was drawn then, and
     // holds the same part of it where the picture has it now.
-    private dropDrag(pressed: Point, held: FormControl): Drag | undefined {
+    private dropDrag(pressed: Point, held: FormControl, selected: readonly FormControl[]): Drag | undefined {
         const { dropping } = this;
-        const lead = this.nowOf(held);
+        const lead = this.nowOf(held, selected);
         if (!lead) {
             return undefined;
         }
-        dropping.take(keyOf(lead.control), heldAt(held.bounds, lead.bounds, pressed));
+        dropping.take(selected, keyOf(lead.control), heldAt(held.bounds, lead.bounds, pressed));
         return {
-            isForOneText: true,
             move: (_, event) => dropping.over(this.spotOf(event)),
             drop: (_, event) => {
                 dropping.over(this.spotOf(event));
@@ -467,10 +503,10 @@ export class Editing {
         };
     }
 
-    private resizeDrag(handle: Handle, held: FormControl | undefined): Drag | undefined {
+    private resizeDrag(handle: Handle, held: FormControl | undefined, selected: readonly FormControl[]): Drag | undefined {
         const { page } = this;
-        const control = held && this.nowOf(held);
-        if (held ? !control || !hasHandle(control, handle) : page.selection.length > 0) {
+        const control = held && this.nowOf(held, selected);
+        if (held ? !control || !hasHandle(control, handle) : selected.length > 0) {
             return undefined;
         }
         const bounds: Bounds = control?.bounds ?? page.formBounds;
@@ -536,7 +572,6 @@ export class Editing {
             dropping.over(spot);
         };
         return {
-            isForOneText: page.canLayOut,
             move: (_, event) => {
                 this.arm(undefined);
                 if (page.canLayOut) {
@@ -573,7 +608,7 @@ export class Editing {
 
     // a click with a tool: its control goes there as if the tool had been dragged there.
     private add(tool: ToolboxClass, point: Point): void {
-        this.arm(undefined);
+        this.again = () => this.add(tool, point);
         if (this.page.canLayOut) {
             this.dropping.bring(tool, point);
             this.dropping.over({ ...point, isOutside: false });
@@ -592,16 +627,12 @@ export class Editing {
 
     // in the selected container, or the one the selected control is in, or on the form: near its corner.
     private addAtDefault(tool: ToolboxClass): void {
-        // what was just dropped is the selected control, and its container is about to be another one.
-        if (this.dropping.isSettling && this.hasToCatchUp()) {
-            return;
-        }
-        const last = this.page.selected().at(-1);
-        const container = last && last.isShown ? [last, ...ancestorsOf(last, this.page.all)].find(control => control.isContainer) : undefined;
-        const origin = originOf(container ?? this.page.form);
-        this.send({
-            kind: "add", className: tool.className, container: container?.control ?? null, page: container?.selectedPage ?? null,
-            left: origin.x + GridSize, top: origin.y + GridSize, width: null, height: null,
+        const meant = this.page.meant();
+        this.page.whenCurrent(() => {
+            const last = meant().at(-1);
+            const container = last && last.isShown ? [last, ...ancestorsOf(last, this.page.all)].find(control => control.isContainer) : undefined;
+            const origin = originOf(container ?? this.page.form);
+            this.sendAdd(tool, container, { x: origin.x + GridSize, y: origin.y + GridSize });
         });
     }
 
@@ -615,11 +646,23 @@ export class Editing {
         }
     }
 
+    // does something to the selected controls, once the picture has them as the text does; it says so when none of them is there any more.
+    private toSelected(act: (controls: readonly FormControl[]) => void): void {
+        const { page } = this;
+        const meant = page.meant();
+        const hadSome = page.selection.length > 0;
+        page.whenCurrent(() => {
+            const controls = meant();
+            if (controls.length > 0) {
+                act(controls);
+            } else if (hadSome) {
+                page.refuse();
+            }
+        });
+    }
+
     private delete(): void {
-        const controls: ControlId[] = this.page.idsOf(this.page.selection);
-        if (controls.length > 0) {
-            this.send({ kind: "delete", controls });
-        }
+        this.toSelected(controls => this.send({ kind: "delete", controls: controls.map(({ control }) => control) }));
     }
 
     private openHandler(): void {
@@ -639,17 +682,19 @@ export class Editing {
 
         const arrows: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
         const arrow = arrows[event.key];
-        const last = this.page.selected().at(-1);
-        const isStep = last?.isPlaced && !event.shiftKey;
-        if (arrow && last && this.page.isRearranging && (!isStep || this.dropping.isSettling) && this.hasToCatchUp()) {
-            // where the control is, and whether its container places it, is about to change.
-        } else if (arrow && isStep) {
-            this.sendSteps();
-            this.stepTo(SideOf[event.key], event.repeat);
+        if (arrow && event.repeat && !this.page.isCurrent) {
+            // a key held down goes on once the picture shows its last step: kept, its steps would go on after it is let go.
         } else if (arrow) {
-            this.stepBy(arrow, event.shiftKey, event.ctrlKey ? 1 : this.grid);
+            this.toSelected(controls => {
+                if (!controls.at(-1)!.isPlaced || event.shiftKey) {
+                    this.stepBy(controls, arrow, event.shiftKey, event.ctrlKey ? 1 : this.grid);
+                } else {
+                    this.sendSteps();
+                    this.page.whenCurrent(() => this.stepTo(controls, SideOf[event.key]));
+                }
+            });
         } else {
-            this.sendSteps();
+            this.endSteps();
             if (event.key === "Delete" && !event.ctrlKey && !event.shiftKey) {
                 this.delete();
             } else if (event.key === "Enter" && !event.ctrlKey && this.canCode) {
@@ -674,26 +719,27 @@ export class Editing {
         this.page.choose(holder ? [keyOf(holder)] : [], { focus: true });
     }
 
-    // in a container that places its controls, an arrow key asks the platform for the next place that way. A key held down goes on once it is there.
-    private stepTo(direction: Side, isRepeated: boolean): void {
+    // in a container that places its controls, an arrow key asks the platform for the next place that way.
+    private stepTo(selected: readonly FormControl[], direction: Side): void {
         const { page } = this;
-        const controls = takeable(page.selected(), page.controls, page.all).map(({ control }) => control);
-        if (controls.length > 0 && !(page.isRearranging && (isRepeated || controls.some(isPanelId)))) {
+        const controls = takeable(selected, page.controls, page.all).map(({ control }) => control);
+        if (controls.length > 0) {
             this.send({ kind: "step", controls, direction });
         }
     }
 
     // an arrow key moves the selection to the next line of the grid, or its right or bottom side with Shift, and by one with Ctrl. A key held down
     // moves the boxes, and the text once it is let go: one step to undo.
-    private stepBy({ x, y }: Point, resize: boolean, grid: number): void {
+    private stepBy(selected: readonly FormControl[], { x, y }: Point, resize: boolean, grid: number): void {
         const { page } = this;
-        const selected = page.selected();
-        const lead = selected.at(-1);
-        if (!lead || !(resize ? lead.canResize : lead.canMove)) {
+        const lead = selected.at(-1)!;
+        if (!(resize ? lead.canResize : lead.canMove)) {
             return;
         }
 
         if (!this.stepped) {
+            // what was dropped is in the picture by now: it puts no box back later, over the steps.
+            this.dropping.settled();
             page.hold();
         }
         const before = new Map(this.stepped?.map(move => [keyOf(move.control), move]));
@@ -715,11 +761,21 @@ export class Editing {
         page.place(this.stepped);
     }
 
+    // the key is up, or the user goes elsewhere: the steps are sent, and so are those that wait, once they are made.
+    private endSteps(): void {
+        if (this.stepped || this.page.isWaiting) {
+            this.page.whenCurrent(() => this.sendSteps());
+        }
+    }
+
     private sendSteps(): void {
-        const moves = this.stepped;
-        if (moves) {
+        this.sendMoves(this.stepped ?? []);
+        this.dropSteps();
+    }
+
+    private dropSteps(): void {
+        if (this.stepped) {
             this.stepped = undefined;
-            this.sendMoves(moves);
             this.page.place([]);
             this.page.release();
         }

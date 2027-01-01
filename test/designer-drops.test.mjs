@@ -32,10 +32,8 @@ function heldBy(across, down, ...names) {
 }
 
 /** What the platform answered during a drag about containers. */
-const answersTo = (drag, ...containers) => new Map(containers.map(container => [containerKey(container), {
-    version: 7,
-    result: answer("drop", { text, container: container.control, controls: drag.dragged.map(({ control }) => control), className: drag.tool?.className ?? null }),
-}]));
+const answersTo = (drag, ...containers) => new Map(containers.map(container => [containerKey(container),
+    answer("drop", { text, container: container.control, controls: drag.dragged.map(({ control }) => control), className: drag.tool?.className ?? null })]));
 
 const plan = (drag, answers, x, y) => planAt(drag, answers, at(x, y), false, 8);
 const release = (drag, answers, x, y) => releaseAt(drag, answers, at(x, y), false, 8);
@@ -123,8 +121,8 @@ test("a control in another length keeps its far edge, and nothing of it is scale
 test("a container of too many controls has the place only", () => {
     const drag = dragOf("cmdFree");
     const answers = answersTo(drag, stack);
-    const { result } = answers.get("#0/");
-    answers.set("#0/", { version: 7, result: { ...result, slots: result.slots.map(slot => ({ ...slot, moves: [] })) } });
+    const result = answers.get("#0/");
+    answers.set("#0/", { ...result, slots: result.slots.map(slot => ({ ...slot, moves: [] })) });
     const { place, moves } = plan(drag, answers, 190, 60);
     assert.deepEqual([place.length, moves.length], [1, 0]);
 });
@@ -145,11 +143,10 @@ test("in a grid, the control snaps from the corner of the cell under the mouse, 
     assert.equal(plan(drag, answersTo(drag, dock), 461, 299).cell, undefined);
 });
 
-test("letting go sends the slot, with the version of the text it was answered for", () => {
+test("letting go sends the slot", () => {
     const drag = dragOf("cmdFree");
     const into = (container, x, y) => {
-        const { action, version } = release(drag, answersTo(drag, container), x, y);
-        assert.equal(version, 7);
+        const { action } = release(drag, answersTo(drag, container), x, y);
         assert.deepEqual([action.kind, action.controls, action.container, action.page], ["move", [all.get("cmdFree").control], container.control, null]);
         return [action.slot, action.left, action.top];
     };

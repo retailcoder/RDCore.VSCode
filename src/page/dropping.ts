@@ -1,7 +1,7 @@
 // A drag into the containers of a form, on a platform that has panels: draws what drops.ts decides, asks the platform, and sends the action. The boxes
 // that are dragged carry their part of the picture; where they land and where the others go are outlines over it.
 import { type Bounds, type DropResult, type Move, type FormControl, type ToolboxClass, isPanelId, keyOf, titleOf } from "../designer";
-import { type Answer, type Container, type Drag, type Plan, containerKey, piecesOf, planAt, releaseAt, takeable, toAsk, toAskFirst, visiblePart } from "./drops";
+import { type Container, type Drag, type Plan, containerKey, piecesOf, planAt, releaseAt, takeable, toAsk, toAskFirst, visiblePart } from "./drops";
 import { el } from "./dom";
 import { type Point } from "./layout";
 import { placeText, setBox } from "./editing";
@@ -19,7 +19,7 @@ export type Say = (at: Bounds, text: string | undefined, isRefused: boolean) => 
 export class Dropping {
     private drag: Drag | undefined;
     private spot: Spot | undefined;
-    private readonly answers = new Map<string, Answer | undefined>();
+    private readonly answers = new Map<string, DropResult | undefined>();
     // which container each question was about; an answer to an older drag, or to a page before this one, is of none.
     private readonly questions = new Map<number, string>();
     private lastQuestion = Date.now();
@@ -56,16 +56,11 @@ export class Dropping {
         return this.held;
     }
 
-    /** Whether what was dropped is drawn where it goes, and the picture doesn't show it yet. */
-    get isSettling(): boolean {
-        return this.settling;
-    }
-
-    /** Begins a drag of the selected controls, by the one under the mouse. */
-    take(leadKey: string | undefined, from: Point): void {
+    /** Begins a drag of controls, by the one under the mouse. */
+    take(controls: readonly FormControl[], leadKey: string, from: Point): void {
         this.clear();
         const { page } = this;
-        const dragged = takeable(page.selected(), page.controls, page.all);
+        const dragged = takeable(controls, page.controls, page.all);
         if (dragged.length > 0) {
             this.begin({ dragged, starts: dragged.map(({ bounds }) => bounds), lead: Math.max(0, dragged.findIndex(({ control }) => keyOf(control) === leadKey)), from });
             const first = this.drag && toAskFirst(this.drag);
@@ -107,19 +102,19 @@ export class Dropping {
         this.questions.set(++this.lastQuestion, key);
         const { dragged, tool } = this.drag!;
         this.page.post({
-            type: "drop", id: this.lastQuestion, version: this.page.shownVersion, container: container.control, page: container.selectedPage,
+            type: "drop", id: this.lastQuestion, container: container.control, page: container.selectedPage,
             controls: dragged.map(({ control }) => control), className: tool?.className ?? null,
         });
     }
 
     /** The platform's answer to a question. */
-    answered(id: number, version: number, result: DropResult): void {
+    answered(id: number, result: DropResult): void {
         const key = this.questions.get(id);
         if (key === undefined || !this.drag || this.settling) {
             return;
         }
         this.questions.delete(id);
-        this.answers.set(key, { version, result });
+        this.answers.set(key, result);
         if (this.spot) {
             this.draw();
         }
@@ -154,7 +149,7 @@ export class Dropping {
                 page.place([...drag.dragged.map(({ control }, index) => ({ control, ...release.landing[index] })), ...moves]);
             }
             this.hush();
-            page.edit(release.action, release.version);
+            page.edit(release.action);
         } else {
             this.clear();
         }
@@ -198,7 +193,6 @@ export class Dropping {
     private unhold(): void {
         if (this.held) {
             this.held = false;
-            this.page.editing.showWait();
             this.page.release();
         }
     }

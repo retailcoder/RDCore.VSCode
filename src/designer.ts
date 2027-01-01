@@ -427,7 +427,8 @@ export type PageStrings = Readonly<Record<
     | "tabOrder"
     | "tabStop"
     | "renamingForm"
-    | "waiting", string>>;
+    | "waiting"
+    | "textChanged", string>>;
 
 /** The tabs of the side panel: the properties by category, the properties by name, and the events. */
 export type PanelTab = "category" | "name" | "events";
@@ -451,12 +452,12 @@ export type FromPage =
     | { readonly type: "scale"; readonly scale: number }
     | { readonly type: "select"; readonly controls: readonly ControlId[]; readonly reveal: boolean }
     | { readonly type: "page"; readonly control: ControlId; readonly page: number }
-    // `was` are the items a dialog was opened with, for an action that sets items; the version is that of the text the action's slot, or else its
-    // panels' numbers, were read from.
-    | { readonly type: "edit"; readonly id: number; readonly action: EditAction; readonly version?: number; readonly was?: DesignerItems }
+    // `was` are the items a dialog was opened with, for an action that sets items; the version is that of the text
+    // of the page's picture.
+    | { readonly type: "edit"; readonly id: number; readonly action: EditAction; readonly version: number; readonly was?: DesignerItems }
     // where the dragged controls, or a new control of a class, can go in a container.
     | {
-        readonly type: "drop"; readonly id: number; readonly version: number; readonly container: ControlId | null; readonly page: number | null;
+        readonly type: "drop"; readonly id: number; readonly container: ControlId | null; readonly page: number | null;
         readonly controls: readonly ControlId[]; readonly className: string | null;
     }
     | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
@@ -467,7 +468,9 @@ export type FromPage =
     // the property the user is on while the form is renamed: VS Code opens another page for it, which goes on from there.
     | { readonly type: "place"; readonly property: string }
     | { readonly type: "openText"; readonly at: TextPosition | null }
-    // the answer to "commit", after what it made the page ask.
+    // an action waits for the picture of the latest text: one that isn't on its way is asked for.
+    | { readonly type: "picture" }
+    // the answer to "commit", after what it made the page ask, and after what waited for a picture.
     | { readonly type: "committed" };
 
 /** What the editor tells the page. A picture carries the version of the text it shows, and an answered edit the version it left the text at. */
@@ -475,9 +478,11 @@ export type ToPage =
     | { readonly type: "platform"; readonly canEdit: boolean; readonly canCode: boolean; readonly canLayOut?: boolean }
     // the panels have had their numbers since `panelsFrom`, a version of the text.
     | { readonly type: "shown"; readonly version: number; readonly panelsFrom?: number; readonly result: ShowResult }
-    // the text is another one, and not by an action that only writes values: a slot, or the number of a panel, may mean another place.
-    | { readonly type: "changed" }
-    | { readonly type: "slots"; readonly id: number; readonly version: number; readonly result: DropResult }
+    // the text is another one, whatever changed it: the page's picture is out of date until the one of this version, or of a later one.
+    | { readonly type: "changed"; readonly version: number }
+    // the platform gave no picture of the text, and isn't asked again before the page needs one.
+    | { readonly type: "notShown"; readonly problem: string }
+    | { readonly type: "slots"; readonly id: number; readonly result: DropResult }
     | { readonly type: "problem"; readonly problem: string | null }
     | { readonly type: "properties"; readonly controls: readonly ControlId[]; readonly result: PropertiesResult }
     | { readonly type: "toolbox"; readonly classes: readonly ToolboxClass[] }
