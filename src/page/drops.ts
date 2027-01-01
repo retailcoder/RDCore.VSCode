@@ -55,6 +55,13 @@ export interface Piece {
     readonly isDragged: boolean;
 }
 
+/** A panel the dragged controls leave, without them: where the others go to close it up, and its picture without its controls. */
+export interface Left {
+    readonly container: FormControl;
+    readonly moves: readonly Move[];
+    readonly backdrop: Picture;
+}
+
 // one list for every plan without places or moves: what is drawn of it is the same.
 const None: readonly never[] = [];
 
@@ -121,10 +128,48 @@ export function toAsk(drag: Drag, answers: Answers, point: Point): Container | u
     return container && !staysIn(drag, container) && !answers.has(containerKey(container)) ? container : undefined;
 }
 
-/** What holds the controls once they leave their panels, to ask about as the drag begins: the size they have there shows as soon as they are out. */
-export function toAskFirst({ controls, all, dragged, form }: Pick<Drag, "controls" | "all" | "dragged" | "form">): Container | undefined {
-    const placed = dragged.find(control => control.isPlaced);
-    return placed && (ancestorsOf(placed, all).find(container => !container.isPanel) ?? form);
+/**
+ * What to ask about as the drag begins: what holds the controls once they leave their panels, as the size they have there shows as soon as they are out, and
+ * the panels themselves, which close up then.
+ */
+export function toAskFirst(drag: Pick<Drag, "all" | "dragged" | "form">): Container[] {
+    const placed = drag.dragged.find(control => control.isPlaced);
+    return placed ? [ancestorsOf(placed, drag.all).find(container => !container.isPanel) ?? drag.form, ...panelsLeft(drag)] : [];
+}
+
+// the panels that hold dragged controls and place them in a row: no message says how a DockPanel closes up.
+function panelsLeft({ all, dragged }: Pick<Drag, "all" | "dragged">): FormControl[] {
+    return [...new Set(dragged.map(control => control.parent && all.get(keyOf(control.parent))).filter(panel => !!panel))].filter(panel => panel.placesControls);
+}
+
+// the last slot of a panel is after all the others, which are then where they go without the dragged controls. Nothing where it isn't among the slots, as the
+// part of the panel that shows ends before it, nor where the platform doesn't say where the others go, as in a very full panel.
+function lastSlot({ controls, dragged }: Drag, panel: FormControl, slots: readonly DropSlot[]): DropSlot | undefined {
+    const inside = controls.filter(control => control.isPlaced && isIn(control, panel));
+    const others = inside.filter(control => !dragged.includes(control));
+    const last = slots.find(({ slot }) => slot === others.length);
+    const isFollowed = inside.slice(inside.findIndex(control => dragged.includes(control))).some(control => others.includes(control));
+    return last && (last.moves.length > 0 || !isFollowed) ? last : undefined;
+}
+
+/** The panels the dragged controls leave as the plan is, closed up; none where letting go changes nothing. */
+export function leftBy(drag: Drag, answers: Answers, { container, isRefused, backdrop }: Plan): Left[] {
+    if (!container || isRefused) {
+        return [];
+    }
+    const panels = panelsLeft(drag);
+    return panels.flatMap(panel => {
+        const answer = answers.get(containerKey(panel));
+        const last = answer && lastSlot(drag, panel, answer.slots);
+        // two panels where one is drawn in the other, or over it, don't both move what they have.
+        const isUnder = container.control === null || ancestorsOf(panel, drag.all).includes(container as FormControl);
+        const isFree = [...panels.filter(other => other !== panel), ...(isUnder && !backdrop ? [] : [container])].every(other => !meet(visiblePart(panel), visiblePart(other)));
+        return last && answer.backdrop && isFree ? [{ container: panel, moves: last.moves, backdrop: answer.backdrop }] : [];
+    });
+}
+
+function meet(a: Bounds, b: Bounds): boolean {
+    return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
 }
 
 // the dragged boxes moved with the mouse, the lead on the grid that starts at an origin; without one, just under the mouse. In another size, the mouse

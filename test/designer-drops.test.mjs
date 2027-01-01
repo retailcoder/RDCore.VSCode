@@ -6,16 +6,16 @@ import { test } from "node:test";
 import { answer } from "./standin/platform.mjs";
 
 const require = createRequire(import.meta.url);
-const { containerKey, piecesOf, planAt, releaseAt, slotAt, takeable, targetAt, toAsk, toAskFirst } = require("../out/drops.js");
+const { containerKey, leftBy, piecesOf, planAt, releaseAt, slotAt, takeable, targetAt, toAsk, toAskFirst } = require("../out/drops.js");
 const { byKey, cutsOf, drawnIn, gridAreas } = require("../out/layout.js");
 const { keepsPanels, namesPanel } = require("../out/designer.js");
 
 const text = fs.readFileSync(new URL("standin/Panels.xaml", import.meta.url), "utf8");
-const [form, ...controls] = answer("show", { text }).controls;
+const [form, ...controls] = answer("show", { text, designerVersion: 5 }).controls;
 const all = byKey(controls);
 const [stack, wrap, dock] = ["#0", "#1", "#2"].map(key => all.get(key));
 const [grid, frame] = ["grdFields", "fraOptions"].map(name => all.get(name));
-const tool = className => answer("toolbox", {}).classes.find(one => one.className === className);
+const tool = className => answer("toolbox", { designerVersion: 5 }).classes.find(one => one.className === className);
 const at = (x, y) => ({ x, y });
 const nameOf = control => control?.control?.name || (control?.control ? `#${control.control.panel}` : control && "form");
 const corners = boxes => boxes.map(({ left, top }) => [left, top]);
@@ -223,12 +223,44 @@ test("two controls that leave a panel keep their distance, each in its own size"
     assert.deepEqual(carried.map(({ left, top, width, height }) => [left, top, width, height]), [[216, 184, 96, 24], [216, 216, 96, 24]]);
 });
 
-test("the size out of the panel is known before the mouse is out, and in each free place after", () => {
+test("the size out of the panel and the panel closed up are known before the mouse is out, and the size in each free place after", () => {
     const drag = heldBy(0.875, 0.5, "cmdWide");
-    assert.equal(nameOf(toAskFirst(drag)), "fraNested");
-    assert.equal(nameOf(toAskFirst(dragOf("cmdOK"))), "form");
-    assert.equal(toAskFirst(dragOf("cmdFree")), undefined);
+    const askedFirst = (...names) => toAskFirst(dragOf(...names)).map(nameOf);
+    assert.deepEqual(askedFirst("cmdWide"), ["fraNested", "#4"]);
+    assert.deepEqual(askedFirst("cmdOK", "cmdRed", "cmdHelp"), ["form", "#0", "#1"]);
+    // a DockPanel doesn't say how it closes up.
+    assert.deepEqual(askedFirst("lblTitle"), ["form"]);
+    assert.deepEqual(askedFirst("cmdFree"), []);
     assert.equal(plan(drag, answersTo(drag, all.get("fraNested")), 300, 230).carried[0].width, 96);
+});
+
+test("the panels that controls leave close up where the drag is out of them, and not where letting go changes nothing", () => {
+    const drag = dragOf("cmdOK", "cmdRed");
+    const answers = answersTo(drag, form, stack, wrap);
+    const closed = (x, y) => leftBy(drag, answers, plan(drag, answers, x, y)).map(({ container, moves }) => [nameOf(container), moves.length]);
+    // over the form, over each panel, where the other one closes up, over a frame, and outside.
+    assert.deepEqual([[300, 230], [200, 60], [400, 100], [100, 100], [700, 5]].map(([x, y]) => closed(x, y)),
+        [[["#0", 2], ["#1", 4]], [["#1", 4]], [["#0", 2]], [["#0", 2], ["#1", 4]], []]);
+    const [{ moves }] = leftBy(drag, answers, plan(drag, answers, 300, 230));
+    assert.deepEqual(moves.map(move => [nameOf(move), move.left, move.top]), [["cmdCancel", 184, 24], ["cmdHelp", 184, 64]]);
+});
+
+test("a panel stays as it is where the platform doesn't say how it closes up, or draws it in the one that makes room", () => {
+    const closed = (drag, change = answer => answer) => {
+        const answers = new Map([...answersTo(drag, form, stack)].map(([key, answer]) => [key, change(answer)]));
+        return leftBy(drag, answers, plan(drag, answers, 300, 230)).length;
+    };
+    const change = more => answer => ({ ...answer, slots: answer.slots.map(slot => ({ ...slot, ...more })) });
+    assert.equal(closed(dragOf("cmdOK")), 1);
+    // no moves, as in a very full panel: only what was after the dragged controls would have any.
+    assert.deepEqual([["cmdOK"], ["cmdOK", "cmdHelp"], ["cmdHelp"]].map(names => closed(dragOf(...names), change({ moves: [] }))), [0, 0, 1]);
+    // the end of the panel doesn't show, and there is no picture of it without its controls.
+    assert.equal(closed(dragOf("cmdOK"), answer => ({ ...answer, slots: answer.slots.slice(0, 2) })), 0);
+    assert.equal(closed(dragOf("cmdOK"), answer => ({ ...answer, backdrop: null })), 0);
+    const [inner, outer] = ["#4", "#3"].map(key => all.get(key));
+    const drag = dragOf("cmdInner");
+    const answers = answersTo(drag, inner, outer);
+    assert.deepEqual(leftBy(drag, answers, plan(drag, answers, 560, 530)), []);
 });
 
 test("a new control goes to the slot with its class's own size", () => {

@@ -42,12 +42,42 @@ test("the controls of a panel make room once for each slot, and go back as the m
     assert.deepEqual(aside(), [[0, 0], [0, 0], [0, 0]]);
 });
 
-test("a control that moves in its panel leaves its place to the others, and has it again as the mouse leaves", async () => {
+test("a control that moves in its panel leaves its place to the others, and has it again as the mouse leaves the form", async () => {
     const designer = await open();
     await designer.drag("cmdHelp", [190, 60]);
     assert.deepEqual(["cmdOK", "cmdCancel", "cmdHelp"].map(designer.aside), [[0, 0], [0, 40], null]);
-    designer.page.moveTo(170, 230);
+    designer.page.moveTo(700, 5);
     assert.deepEqual(["cmdOK", "cmdCancel", "cmdHelp"].map(designer.aside), [[0, 0], [0, 0], [0, 0]]);
+});
+
+test("a panel closes up as a control is dragged out of it, before the drop, and is as it was where letting go changes nothing", async () => {
+    const designer = await open();
+    await designer.drag("cmdOK", [190, 60], [300, 230]);
+    const aside = () => ["cmdOK", "cmdCancel", "cmdHelp"].map(designer.aside);
+    const closed = [null, [0, -40], [0, -40]];
+    assert.deepEqual(aside(), closed);
+    // over another panel, which makes room as this one stays closed.
+    designer.page.moveTo(340, 30);
+    await designer.settle();
+    assert.deepEqual([aside(), designer.aside("cmdRed")], [closed, [104, 0]]);
+    designer.page.moveTo(700, 5);
+    assert.deepEqual([aside(), designer.aside("cmdRed")], [[[0, 0], [0, 0], [0, 0]], [0, 0]]);
+    // dropped, it stays so until the picture has it, and the others can be pressed where they are seen.
+    designer.page.moveTo(300, 230);
+    designer.hold("show");
+    await designer.letGo();
+    assert.deepEqual([aside(), designer.at("cmdCancel")], [closed, [184, 24]]);
+    await designer.release("show");
+    assert.deepEqual([designer.aside("cmdCancel"), designer.at("cmdCancel")], [undefined, [184, 24]]);
+});
+
+test("a panel closes up when its answer comes after the control is out", async () => {
+    const designer = await open();
+    designer.hold("drop");
+    await designer.drag("cmdRed", [300, 230]);
+    assert.equal(designer.aside("cmdOrange"), undefined);
+    await designer.release("drop");
+    assert.deepEqual([designer.aside("cmdRed"), designer.aside("cmdOrange")], [null, [-80, 0]]);
 });
 
 test("Escape puts the others back, and a panel that made room is gone once they are there", async () => {
