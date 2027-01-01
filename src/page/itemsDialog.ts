@@ -3,7 +3,7 @@
 import type { DesignerItem, DesignerItems, PageStrings } from "../designer";
 import { copied, filledDown, isEditable, moved, newItem, pasted, sameItems, shown, withCell, withPasted } from "../designerItems";
 import { BarIcons } from "./barIcons";
-import { commandBar, commandButton } from "./commandBar";
+import { commandBar } from "./commandBar";
 import { el, format } from "./dom";
 
 /** Sends the items; `answered` hears the refusal, or nothing, and says whether the dialog was there to show it. */
@@ -52,9 +52,11 @@ export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, rem
         made.addEventListener("click", run);
         return made;
     };
-    const up = commandButton({ icon: BarIcons.moveUp, name: strings.moveUp, tooltip: strings.moveUpTip, keys: "Alt+ArrowUp", run: () => move(-1) });
-    const down = commandButton({ icon: BarIcons.moveDown, name: strings.moveDown, tooltip: strings.moveDownTip, keys: "Alt+ArrowDown", run: () => move(1) });
-    const remove = commandButton({ icon: BarIcons.delete, name: strings.deleteItem, tooltip: strings.deleteItemTip, keys: "Control+Delete", run: () => deleteRow() });
+    const bar = commandBar(strings.itemCommands, [
+        { icon: BarIcons.moveUp, name: strings.moveUp, tooltip: strings.moveUpTip, keys: "Alt+ArrowUp", can: () => !busy && row > 0 && row < items.length, run: () => move(-1) },
+        { icon: BarIcons.moveDown, name: strings.moveDown, tooltip: strings.moveDownTip, keys: "Alt+ArrowDown", can: () => !busy && row < items.length - 1, run: () => move(1) },
+        { icon: BarIcons.delete, name: strings.deleteItem, tooltip: strings.deleteItemTip, keys: "Control+Delete", can: () => !busy && row < items.length, run: () => deleteRow() },
+    ]);
     const ok = button(strings.ok, () => accept(), "primary");
     const cancel = button(strings.cancel, () => dialog.close());
     // after a refusal, what was typed can be taken elsewhere.
@@ -70,7 +72,7 @@ export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, rem
     const dialog = el("dialog", { class: "items", "aria-label": title, "aria-describedby": "items-keys" },
         el("h2", {}, title),
         about,
-        commandBar(strings.itemCommands, [up, down, remove]),
+        bar.element,
         el("div", { class: "scroll" }, el("table", {}, head, body)),
         problem,
         keys,
@@ -117,9 +119,7 @@ export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, rem
     // what can be done where the user is, which is kept as they get there.
     const offer = (): void => {
         keep();
-        up.disabled = busy || row === 0 || row >= items.length;
-        down.disabled = busy || row >= items.length - 1;
-        remove.disabled = busy || row >= items.length;
+        bar.refresh();
     };
 
     const go = (at: number): void => {
@@ -129,6 +129,19 @@ export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, rem
         input.select();
         input.scrollIntoView({ block: "nearest" });
         offer();
+    };
+
+    // the rows after a command, on the row it leaves the user on: the keyboard goes to its cell, unless the command was pressed on the bar.
+    const show = (made: readonly DesignerItem[], at: number): void => {
+        items = made;
+        draw();
+        if (bar.hasKeyboard()) {
+            row = at;
+            inputs(lines()[row])[column].scrollIntoView({ block: "nearest" });
+            offer();
+        } else {
+            go(at);
+        }
     };
 
     // the row under the last item becomes an item once something is typed in it.
@@ -180,28 +193,14 @@ export function askItems(strings: PageStrings, from: ItemsSoFar, send: Send, rem
 
     const move = (by: 1 | -1): void => {
         const made = !busy && moved(items, row, by);
-        if (!made) {
-            return;
-        }
-        const from = document.activeElement;
-        items = made;
-        draw();
-        row += by;
-        offer();
-        // a button that can go on keeps the keyboard.
-        const kept = [up, down].find(one => one === from && !one.disabled);
-        if (kept) {
-            kept.focus();
-        } else {
-            go(row);
+        if (made) {
+            show(made, row + by);
         }
     };
 
     const deleteRow = (): void => {
         if (!busy && row < items.length) {
-            items = items.filter((_, at) => at !== row);
-            draw();
-            go(row);
+            show(items.filter((_, at) => at !== row), row);
         }
     };
 
