@@ -232,27 +232,65 @@ test("Alt and an arrow move the row, Ctrl+Delete deletes it, and the buttons do 
     page.key("ArrowDown", { altKey: true });
     assert.deepEqual(values(page), ["Pine", "Oak", "Elm↵wych", ""]);
     is(focused(page), field(page, 1));
-    // the button that can go on keeps the keyboard, and the one at the end doesn't.
+    // the button keeps the keyboard, at the end too, and is disabled once it loses it.
     press(page, "moveDown");
     assert.deepEqual(values(page), ["Pine", "Elm↵wych", "Oak", ""]);
-    assert.deepEqual(offered(), [true, false, true]);
-    is(focused(page), field(page, 2));
+    assert.deepEqual(offered(), [true, true, true]);
+    is(focused(page), button("moveDown"));
     press(page, "moveUp");
     is(focused(page), button("moveUp"));
     page.click(field(page, 1));
     page.key("Delete", { ctrlKey: true });
     assert.deepEqual(values(page), ["Pine", "Elm↵wych", ""]);
-    // the last item gone, the keyboard is under the items, where there is nothing to delete.
     press(page, "deleteItem");
     assert.deepEqual(values(page), ["Pine", ""]);
-    assert.deepEqual(offered(), [false, false, false]);
     page.click(field(page, 0));
     press(page, "deleteItem");
     assert.deepEqual(values(page), [""]);
+    page.click(field(page, 0));
     assert.deepEqual(offered(), [false, false, false]);
     page.key("Delete", { ctrlKey: true });
     page.key("Enter", { ctrlKey: true });
     assert.deepEqual(edits(page)[0].action.items, []);
+});
+
+test("a button of the bar pressed once more than it can go does nothing and keeps the keyboard, until the keyboard leaves it", () => {
+    // what a key does in a browser: it clicks the button that has the keyboard, and Space is typed over the text of a field.
+    const hit = (page, key) => {
+        const at = focused(page);
+        if (at.fire("keydown", { key }).defaultPrevented) {
+            return;
+        }
+        if (at.tagName === "BUTTON") {
+            assert.ok(!at.disabled, "a disabled button has the keyboard");
+            at.fire("click", { detail: 0 });
+        } else if (key === " ") {
+            page.type(" ");
+        }
+    };
+    for (const [text, from, times, left] of [
+        ["moveUp", 2, 3, ["Elm↵wych", "Oak", "Pine", ""]],
+        ["moveDown", 0, 3, ["Pine", "Elm↵wych", "Oak", ""]],
+        ["deleteItem", 1, 3, ["Oak", ""]],
+        ["deleteItem", 0, 4, [""]],
+    ]) {
+        for (const key of [" ", "Enter"]) {
+            const page = dialogOn();
+            const button = command(page, text);
+            page.click(field(page, from, 1));
+            button.focus();
+            for (let time = 0; time < times; time++) {
+                hit(page, key);
+                is(focused(page), button, `${text} ${time}`);
+            }
+            assert.deepEqual(values(page), left);
+            // another window's turn is no reason to lose the keyboard.
+            page.leaveWindow();
+            assert.ok(!button.disabled);
+            command(page, "ok").focus();
+            assert.ok(button.disabled, text);
+        }
+    }
 });
 
 test("Cancel, Escape, and OK with nothing changed send nothing, and the keyboard goes back to the button", async () => {
