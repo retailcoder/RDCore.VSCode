@@ -188,6 +188,7 @@ export class Dropping {
     private unhold(): void {
         if (this.held) {
             this.held = false;
+            this.page.editing.showWait();
             this.page.release();
         }
     }

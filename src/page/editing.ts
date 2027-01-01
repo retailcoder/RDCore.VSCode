@@ -54,6 +54,9 @@ export class Editing {
     }));
     private readonly rubber = el("div", { class: "rubber" });
     private readonly measure = el("div", { class: "measure" });
+    // the user tried to drag on a picture that is out of date; it is said then, and not at each drop, where it would only flash.
+    private hasToWait = false;
+    private readonly waitingText = el("span", { class: "waiting-text", role: "status" });
     private readonly ghost = el("div", { class: "ghost" });
     readonly dropping: Dropping;
 
@@ -78,7 +81,8 @@ export class Editing {
             this.deleteButton,
             el("span", { class: "separator", role: "separator", "aria-orientation": "vertical" }),
             this.tabButton,
-            el("span", { class: "group" }, this.snapButton, this.gridButton));
+            el("span", { class: "group" }, this.snapButton, this.gridButton),
+            this.waitingText);
         this.toolbox = el("aside", { class: "toolbox", id: "toolbox", "aria-label": strings.toolbox }, el("h2", {}, strings.toolbox), this.tools);
 
         this.dropping = new Dropping(page, () => this.grid, (at, text, isRefused) => {
@@ -103,6 +107,8 @@ export class Editing {
         surface.addEventListener("keydown", event => this.key(event), { capture: true });
         surface.addEventListener("keyup", () => this.sendSteps());
         surface.addEventListener("focusout", () => this.sendSteps());
+        // a press with a drag under way: its release never came here, as when VS Code lost the mouse meanwhile.
+        window.addEventListener("pointerdown", () => this.drag && this.cancel(), { capture: true });
         window.addEventListener("pointermove", event => this.pointerMoved(event));
         window.addEventListener("pointerup", event => this.released(event));
         window.addEventListener("pointercancel", () => this.cancel());
@@ -239,6 +245,7 @@ export class Editing {
         if (this.dropping.isHeld) {
             // the last drop has the platform's answer to wait for, and this press does nothing: not even its click.
             this.dragging = true;
+            this.showWait(true);
             return;
         }
         this.sendSteps();
@@ -267,6 +274,11 @@ export class Editing {
         if (!drag) {
             return;
         }
+        if (event.buttons === 0) {
+            // the button went up where the page didn't hear it.
+            this.cancel();
+            return;
+        }
 
         const by = { x: event.clientX - drag.from.x, y: event.clientY - drag.from.y };
         if (!this.dragging) {
@@ -275,6 +287,7 @@ export class Editing {
             }
             // the last drop is about to move what the mouse is on: the drag begins once the picture shows it.
             if (drag.isForOneText && this.page.isRearranging) {
+                this.showWait(true);
                 return;
             }
             this.dragging = true;
@@ -305,6 +318,16 @@ export class Editing {
             }
         }
         this.pressedOn = undefined;
+    }
+
+    /** Says that a drag has to wait, once one was tried, for as long as the last drop is on its way. */
+    showWait(wasTried = this.hasToWait): void {
+        this.hasToWait = wasTried && (this.page.isRearranging || this.dropping.isHeld);
+        const text = this.hasToWait ? this.page.strings.waiting : "";
+        if (this.waitingText.textContent !== text) {
+            this.waitingText.textContent = text;
+        }
+        this.page.surface.classList.toggle("waiting", this.hasToWait);
     }
 
     /** Whether the click that follows a press has nothing left to do: a drag, or the press itself, did its work. */

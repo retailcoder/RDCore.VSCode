@@ -1003,5 +1003,6 @@ function pageStrings(): PageStrings {
         tabOrder: vscode.l10n.t("Tab order"),
         tabStop: vscode.l10n.t("tab order {0}"),
         renamingForm: vscode.l10n.t("Renaming the form…"),
+        waiting: vscode.l10n.t("Waiting for the platform. Try again when the form is up to date."),
     };
 }

@@ -142,6 +142,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(:is(.property, .
 .toolbar button:disabled { opacity: .5; cursor: default; }
 
 .surface.drawing, .surface.drawing .box { cursor: crosshair; }
+.surface.waiting, .surface.waiting .box { cursor: progress; }
 .box.carried { z-index: 2; opacity: .85; }
 /* a panel's empty places are those of what holds it: its box takes the mouse on its edges only. */
 .box.arranger { pointer-events: none; }

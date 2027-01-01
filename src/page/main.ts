@@ -58,8 +58,15 @@ export class Page {
     shownVersion = 0;
     // the last edit's refusal, and the version of the text it was for.
     private refused: { version: number; problem: string } | undefined;
+    private rearranging = false;
     /** Whether an action that puts controls elsewhere, adds or removes some is on its way, or its picture is. */
-    isRearranging = false;
+    get isRearranging(): boolean {
+        return this.rearranging;
+    }
+    set isRearranging(value: boolean) {
+        this.rearranging = value;
+        this.editing.showWait();
+    }
     /** Whether each control's turn in the order of the Tab key is shown beside it. */
     tabOrder = false;
 

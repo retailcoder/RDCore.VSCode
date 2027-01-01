@@ -200,6 +200,91 @@ test("Escape during a drag puts everything back", async () => {
     assert.equal(designer.text, text);
 });
 
+test("a drag whose release the page never heard of ends as the mouse comes back, and the next ones work", async () => {
+    for (const comesBack of ["moves", "presses"]) {
+        const designer = await open();
+        const { page } = designer;
+        await designer.drag("cmdFree", [190, 60]);
+        if (comesBack === "moves") {
+            page.moveTo(200, 100, { buttons: 0 });
+            await designer.settle();
+            assert.deepEqual([designer.at("cmdFree"), designer.into()], [[16, 152], undefined]);
+        }
+        await designer.drag("cmdOuter", [141, 259]);
+        await designer.letGo();
+        // the picture has it, and the next drag begins.
+        assert.equal(page.box("cmdOuter").classList.contains("carried"), false, comesBack);
+        assert.deepEqual([designer.at("cmdFree"), designer.at("cmdOuter")], [[16, 152], [144, 256]], comesBack);
+        await designer.drag("cmdFree", [190, 60]);
+        await designer.letGo();
+        assert.deepEqual(between(designer.order(), "cmdOK", "cmdCancel"), ["cmdOK", "cmdFree", "cmdCancel"], comesBack);
+    }
+});
+
+/** What the designer's bar says of a drag that has to wait. */
+const waits = ({ page }) => [page.one(".waiting-text").textContent, page.one(".surface").classList.contains("waiting")];
+
+test("a drag tried before the picture of the last drop says that it waits, and the next one works", async () => {
+    const designer = await open();
+    await designer.drag("cmdFree", [190, 60]);
+    designer.hold("show");
+    await designer.letGo();
+    // nobody waits yet.
+    assert.deepEqual(waits(designer), ["", false]);
+    await designer.drag("cmdOuter", [141, 259]);
+    await designer.letGo();
+    assert.deepEqual([waits(designer), designer.at("cmdOuter")], [["waiting", true], [282, 480]]);
+    await designer.release("show");
+    assert.deepEqual(waits(designer), ["", false]);
+    await designer.drag("cmdOuter", [141, 259]);
+    await designer.letGo();
+    assert.deepEqual(designer.at("cmdOuter"), [144, 256]);
+});
+
+test("a press while a drop waits for its slots says so, until Escape or the answer", async () => {
+    for (const isGivenUp of [true, false]) {
+        const designer = await open();
+        designer.hold("drop");
+        await designer.drag("cmdFree", [190, 60]);
+        await designer.letGo();
+        await designer.drag("cmdOuter", [141, 259]);
+        await designer.letGo();
+        assert.deepEqual(waits(designer), ["waiting", true]);
+        await (isGivenUp ? designer.key("Escape") : designer.release("drop"));
+        assert.deepEqual(waits(designer), ["", false]);
+    }
+});
+
+test("a platform that ends before its answer gives the designer back, and the page says so", async () => {
+    for (const lost of ["drop", "edit", "show"]) {
+        let isLost = false;
+        const designer = await open((method, request) => {
+            if (isLost && method.endsWith(lost)) {
+                throw new Error("the connection is closed");
+            }
+            return answer(method, request);
+        });
+        isLost = lost === "drop";
+        designer.hold(lost);
+        await designer.drag("cmdFree", [190, 60]);
+        isLost = true;
+        await designer.letGo();
+        await designer.drag("cmdOuter", [141, 259]);
+        await designer.letGo();
+        assert.deepEqual(waits(designer), ["waiting", true], lost);
+        await designer.release(lost);
+        assert.deepEqual([waits(designer), designer.page.box("cmdFree").classList.contains("carried")], [["", false], false], lost);
+        assert.match(designer.said(), /didn't answer|can't show|connection is closed/, lost);
+        // the platform is back, with the text as it is.
+        isLost = false;
+        designer.text += "\n";
+        await designer.settle();
+        await designer.drag("cmdOuter", [141, 259]);
+        await designer.letGo();
+        assert.deepEqual(designer.at("cmdOuter"), [144, 256], lost);
+    }
+});
+
 test("a text that changes ends the drag, and the drop that waited for its answer", async () => {
     for (const isLetGo of [false, true]) {
         const designer = await open();
