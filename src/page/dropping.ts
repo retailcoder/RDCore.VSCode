@@ -29,7 +29,9 @@ export class Dropping {
     private settling = false;
     private carried: HTMLElement[] | undefined;
 
-    private readonly into = el("div", { class: "into" });
+    // the panel's name is on its outline: beside the mouse, it would cover the controls that make room.
+    private readonly name = el("span", { class: "panel-name" });
+    private readonly into = el("div", { class: "into" }, this.name);
     private readonly cell = el("div", { class: "cell" });
     // nothing is drawn out of the part of the container that shows.
     private readonly clip = el("div", { class: "clip" });
@@ -229,13 +231,14 @@ export class Dropping {
             this.showContainer(plan);
         }
         // a control that goes anywhere is its own outline, and a new one has none yet.
-        if (!was || was.into !== plan.into || was.place !== plan.place) {
-            this.showLandings(plan.at && !this.drag!.tool ? [] : plan.place, plan.at !== undefined);
+        const [before, landing] = [was, plan].map(one => (one?.at && !this.drag!.tool ? [] : one?.place ?? []));
+        if (!was || was.into !== plan.into || (before !== landing && before.length + landing.length > 0)) {
+            this.showLandings(landing, plan.at !== undefined);
         }
         if (!was || was.into !== plan.into || was.moves !== plan.moves || was.backdrop !== plan.backdrop) {
             this.makeRoom(plan);
         }
-        const text = plan.problem ?? (plan.at ? placeText(plan.at.x, plan.at.y) : plan.into && !plan.isRefused ? titleOf(plan.container as FormControl) : undefined);
+        const text = plan.problem ?? (plan.at && placeText(plan.at.x, plan.at.y));
         this.say(plan.carried[this.drag!.lead], text, plan.isRefused);
     }
 
@@ -270,7 +273,8 @@ export class Dropping {
         page.place(dragged.map(({ control }, index) => ({ control, ...places[index] })));
     }
 
-    private showContainer({ into, cell, isRefused }: Plan): void {
+    private showContainer({ container, into, cell, isRefused }: Plan): void {
+        this.name.textContent = container?.isPanel ? titleOf(container as FormControl) : "";
         this.element.hidden = into === undefined;
         this.into.hidden = false;
         this.cell.hidden = cell === undefined;
@@ -291,7 +295,7 @@ export class Dropping {
         let room = key ? this.rooms.get(key) : undefined;
         if (container && backdrop && key && !room) {
             const { page } = this;
-            const made: Room = new Room(page.image, visiblePart(container), backdrop, piecesOf(this.drag!, container as FormControl), () => {
+            const made: Room = new Room(page.image, page.grid, visiblePart(container), backdrop, piecesOf(this.drag!, container as FormControl), () => {
                 if (this.rooms.get(key) === made && this.plan) {
                     this.makeRoom(this.plan);
                 }

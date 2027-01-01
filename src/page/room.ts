@@ -19,8 +19,8 @@ export class Room {
     /** Whether it shows, or never will: it is opened once the browser has the backdrop, or there would be a hole for a moment. */
     state: "opening" | "open" | "failed" = "opening";
 
-    /** The picture of the form, the panel's part that shows with its backdrop, the pieces from back to front, and what to do once it is open. */
-    constructor(private readonly image: HTMLImageElement, area: Bounds, backdrop: Picture, pieces: readonly Piece[], changed: () => void) {
+    /** The picture of the form and the dots over it, the panel's part that shows with its backdrop, the pieces from back to front, and what to do once it is open. */
+    constructor(private readonly image: HTMLImageElement, grid: Node, area: Bounds, backdrop: Picture, pieces: readonly Piece[], changed: () => void) {
         this.ratio = image.naturalWidth / image.offsetWidth || 1;
         this.pieces = pieces.map(piece => ({ ...piece, canvas: el("canvas", { class: "piece", "data-key": piece.key }), size: "" }));
         this.element.hidden = true;
@@ -34,7 +34,9 @@ export class Room {
         const picture = el("img", { alt: "" });
         picture.src = `data:image/png;base64,${backdrop.png}`;
         setBox(picture, { left: 0, top: 0, width: area.width, height: area.height });
-        this.element.append(picture, ...this.pieces.map(({ canvas }) => canvas));
+        const dots = el("div", {}, grid.cloneNode(true));
+        setBox(dots, { left: -area.left, top: -area.top, width: 0, height: 0 });
+        this.element.append(picture, dots, ...this.pieces.map(({ canvas }) => canvas));
         picture.decode().then(() => {
             this.element.hidden = false;
             this.state = "open";

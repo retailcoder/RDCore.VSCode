@@ -74,6 +74,10 @@ class Element extends Target {
     offsetLeft = 0;
     /** A picture is there at once. */
     async decode() {}
+    /** A copy, as far as a test sees one. */
+    cloneNode() {
+        return new Element(this.document, this.tagName);
+    }
     /** Nothing is drawn here. */
     getContext() {
         return { drawImage() {} };

@@ -130,14 +130,17 @@ test("a late answer about a panel the mouse has left changes nothing of what sho
     assert.equal(designer.outlines(".landing").length, 1);
 });
 
-test("the panel's name is beside the control over it, before and after the answer", async () => {
+test("the panel's name is on its outline, before and after the answer", async () => {
     const designer = await open();
     designer.hold("drop");
     await designer.drag("cmdFree", [190, 60]);
-    const said = () => [designer.page.one(".measure").hidden, designer.page.one(".measure").textContent];
-    assert.deepEqual(said(), [false, "(StackPanel: cmdOK, cmdCancel, …)"]);
+    const name = () => designer.page.one(".into").textContent;
+    assert.equal(name(), "(StackPanel: cmdOK, cmdCancel, …)");
     await designer.release("drop");
-    assert.deepEqual(said(), [false, "(StackPanel: cmdOK, cmdCancel, …)"]);
+    assert.equal(name(), "(StackPanel: cmdOK, cmdCancel, …)");
+    // the form has no name to say.
+    designer.page.moveTo(170, 230);
+    assert.equal(name(), "");
 });
 
 test("a container is asked about once in a drag, however often the mouse comes back", async () => {

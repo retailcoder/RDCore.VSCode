@@ -146,6 +146,11 @@ export class Page {
         this.drawGrid();
     }
 
+    /** The dots over the picture. */
+    get grid(): Node {
+        return this.dots.element;
+    }
+
     /** Keeps whether moves and sizes snap, or whether the grid's dots show. */
     keepGrid(choice: { snap: boolean } | { grid: boolean }): void {
         this.panels = { ...this.panels, ...choice };

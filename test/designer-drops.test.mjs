@@ -106,7 +106,10 @@ test("a panel's pieces are its controls and what is over it, and not what is ins
     const names = (drag, container) => piecesOf(drag, container).map(({ key, isDragged }) => key + (isDragged ? "*" : ""));
     assert.deepEqual(names({ controls: [...controls, over], all, dragged: [all.get("cmdOK")] }, stack), ["cmdOK*", "cmdCancel", "cmdHelp", "cmdOver"]);
     assert.deepEqual(names(dragOf("cmdFree"), all.get("#3")), ["#4", "cmdOuter"]);
-    // what a dragged panel holds goes with it.
+    // what a dragged panel holds goes with it, and so does what a dragged frame over the panel holds.
+    const [lid, inLid] = [["fraLid", null], ["cmdInLid", "fraLid"]].map(([name, parent]) => ({ ...over, control: { name, index: null }, parent: parent && { name: parent, index: null }, isContainer: !parent }));
+    const lidded = [...controls, lid, inLid];
+    assert.deepEqual(names({ controls: lidded, all: byKey(lidded), dragged: [lid] }, stack), ["cmdOK", "cmdCancel", "cmdHelp", "fraLid*"]);
     assert.deepEqual(names({ controls, all, dragged: [all.get("#4")] }, all.get("#3")), ["#4*", "cmdOuter"]);
 });
 
