@@ -113,6 +113,39 @@ export function moved(lead: FormControl, others: readonly FormControl[], by: Poi
     return others.map(({ control, bounds }) => ({ control, ...bounds, left: bounds.left + dx, top: bounds.top + dy }));
 }
 
+/** A tap of an arrow key: its direction, and the grid it goes along. */
+export interface Tap extends Point {
+    readonly grid: number;
+}
+
+/**
+ * Where taps of the arrow keys take the selected controls, one after the other: the last chosen control to the next line of the grid, and the others
+ * along with it; or its right and bottom sides, when they resize it.
+ */
+export function stepped(selected: readonly FormControl[], taps: readonly Tap[], isResize: boolean, form: Pick<FormControl, "bounds"> | undefined,
+    all: ReadonlyMap<string, FormControl>): Move[] {
+    const lead = selected.at(-1);
+    if (!lead || !(isResize ? lead.canResize : lead.canMove)) {
+        return [];
+    }
+    const origin = originFor(lead, (lead.parent && all.get(keyOf(lead.parent))) || form);
+    let { left, top, width, height } = lead.bounds;
+    for (const { x, y, grid } of taps) {
+        if (isResize) {
+            width = x ? Math.max(1, step(left + width, origin.x, grid, x) - left) : width;
+            height = y ? Math.max(1, step(top + height, origin.y, grid, y) - top) : height;
+        } else {
+            left = x ? step(left, origin.x, grid, x) : left;
+            top = y ? step(top, origin.y, grid, y) : top;
+        }
+    }
+    if (isResize) {
+        return [{ control: lead.control, left, top, width, height }];
+    }
+    const [dx, dy] = [left - lead.bounds.left, top - lead.bounds.top];
+    return movable(selected, all).map(({ control, bounds }) => ({ control, ...bounds, left: bounds.left + dx, top: bounds.top + dy }));
+}
+
 /** The controls once some have moved, with what is inside a container that moved. */
 export function withMoves(controls: readonly FormControl[], moves: readonly Move[]): readonly FormControl[] {
     if (moves.length === 0) {

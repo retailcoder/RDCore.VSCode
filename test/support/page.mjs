@@ -248,7 +248,12 @@ class Element extends Target {
         return { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
     }
     scrollIntoView() {}
-    setPointerCapture() {}
+    /** As a browser, for a finger that is up. */
+    setPointerCapture() {
+        if (!this.document.isPressed) {
+            throw new Error("NotFoundError");
+        }
+    }
 }
 
 class Input extends Element {
@@ -399,6 +404,7 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
     // a press gives the focus to the nearest element that takes it, once the page has heard of the press.
     const press = (element, init = {}) => {
         pressed = element;
+        document.isPressed = true;
         lost = false;
         at = { clientX: 0, clientY: 0 };
         element.fire("pointerdown", { ...at, ...init });
@@ -416,6 +422,7 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
         const element = pressed;
         pressed = null;
         element.fire("pointerup", { ...at, ...init });
+        document.isPressed = false;
         // a disabled button hears no click.
         if (!lost && !element.disabled) {
             element.fire("click", init);
@@ -474,10 +481,12 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
         type(text) {
             document.activeElement.insert?.(text);
         },
+        /** Presses a key; the event says whether the page kept it from VS Code. */
         key(key, init) {
             const at = document.activeElement;
-            if (at.fire("keydown", { key, ...init }).defaultPrevented) {
-                return;
+            const event = at.fire("keydown", { key, ...init });
+            if (event.defaultPrevented) {
+                return event;
             }
             if (key === "Enter") {
                 at.commit?.();
@@ -490,6 +499,7 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
                 }
                 dialog.refused = true;
             }
+            return event;
         },
         keyUp: () => document.activeElement.fire("keyup"),
         /** Goes to a field of the list and types over what it has. */

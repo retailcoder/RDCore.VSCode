@@ -134,7 +134,7 @@ RDCore v0.8.0-alpha ou une version ultérieure ajoute une icône pour chaque con
 - **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
-- **Agir avant que l'image soit redessinée :** vous n'avez pas à l'attendre. Ce que vous faites sur l'image, comme un glissement ou une touche fléchée, s'applique dès que l'image du dernier texte est là. Échap y renonce.
+- **Agir avant que l'image soit redessinée :** vous n'avez pas à l'attendre. Ce que vous faites s'applique dans l'ordre : un glissement dès que l'image du dernier texte est là, et une valeur entrée ensuite, après lui. Les touches fléchées déplacent le contrôle aussitôt, et les pas en attente forment une seule modification du texte. D'ici là, Ctrl+Z annule votre dernier geste, et Échap renonce à tous.
 
 Les touches sur l'image sont :
 

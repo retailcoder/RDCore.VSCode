@@ -55,7 +55,9 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
         documents.set(`file://${path}`, made);
         return made;
     };
+    const undone = [];
     const setText = (target, text) => {
+        undone.push([target, target.text]);
         target.text = text;
         target.version++;
         changed.fire({ document: target, contentChanges: [{}] });
@@ -356,6 +358,14 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
         },
         set text(value) {
             setText(main, value);
+        },
+        /** Ctrl+Z: VS Code undoes the last change of the text, unless the page keeps the key. */
+        async undo() {
+            if (!page.key("z", { ctrlKey: true }).stopped) {
+                setText(...undone.pop());
+                undone.pop();
+            }
+            await settle();
         },
         /** VS Code hides the first designer's panel behind another tab. */
         hidePanel: () => (panels[0].visible = false),

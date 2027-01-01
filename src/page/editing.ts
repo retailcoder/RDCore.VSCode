@@ -6,8 +6,8 @@ import { el, icon, setAttributes } from "./dom";
 import { takeable } from "./drops";
 import { type Spot, Dropping } from "./dropping";
 import { Kept, keep } from "./keep";
-import { type Handle, type Point, GridSize, Handles, ancestorsOf, boxBetween, containerAt, drawnIn, has, heldAt, movable, moved, originFor, originOf, resized, snap, step, touched } from "./layout";
-import type { Page } from "./main";
+import { type Handle, type Point, type Tap, GridSize, Handles, ancestorsOf, boxBetween, containerAt, drawnIn, has, heldAt, movable, moved, originFor, originOf, resized, snap, stepped, touched } from "./layout";
+import type { Page, Turn, Waiting } from "./main";
 
 // how far the mouse goes before a press is a drag.
 const DragDistance = 4;
@@ -26,13 +26,22 @@ interface Drag {
 /** The mouse is down, from a point: once it is a drag, that starts on the picture of the latest text, and only then reads where the controls are. */
 interface Press {
     readonly from: Point;
+    /** What was selected then. */
+    readonly keys: readonly string[];
     /** Nothing, when what the mouse was pressed on is gone. */
-    start(): Drag | undefined;
+    start(turn: Turn): Drag | undefined;
     /** Where the mouse is, or was let go. */
     last: PointerEvent;
     isDrag?: boolean;
     isUp?: boolean;
     isGivenUp?: boolean;
+}
+
+/** Taps of the arrow keys that are one change of the form: those of one selection that wait for the same turn, and all move it or all resize it. */
+interface Steps {
+    readonly isResize: boolean;
+    readonly taps: (Tap & { readonly side: Side })[];
+    readonly waiting: Waiting;
 }
 
 export class Editing {
@@ -47,8 +56,8 @@ export class Editing {
     private dragging = false;
     // the control the mouse was pressed on: its handles may be under the mouse by the time the click ends.
     private pressedOn: string | undefined;
-    // the moves the arrow keys made since the last one the platform was asked for.
-    private stepped: readonly Move[] | undefined;
+    // the last steps of the arrow keys.
+    private steps: Steps | undefined;
 
     private readonly tools = el("div", { class: "tools" });
     private readonly keptTools = new Kept<HTMLButtonElement>();
@@ -115,16 +124,29 @@ export class Editing {
             }
         });
         surface.addEventListener("keydown", event => this.key(event), { capture: true });
-        surface.addEventListener("keyup", () => this.endSteps());
-        surface.addEventListener("focusout", () => this.endSteps());
+        surface.addEventListener("keyup", () => page.endLast());
+        surface.addEventListener("focusout", () => page.endLast());
         // a press with a drag under way: its release never came here, as when VS Code lost the mouse meanwhile.
         window.addEventListener("pointerdown", () => this.press && this.cancel(), { capture: true });
         window.addEventListener("pointermove", event => this.pointerMoved(event));
         window.addEventListener("pointerup", event => this.released(event));
         window.addEventListener("pointercancel", () => this.cancel());
         window.addEventListener("keydown", event => {
-            // an open dialog takes Escape itself.
-            if (event.key === "Escape" && (this.press || this.armed || this.dropping.isHeld || page.isWaiting) && !(event.target as HTMLElement).closest?.("dialog")) {
+            // an open dialog takes its keys itself.
+            if ((event.target as HTMLElement).closest?.("dialog")) {
+                return;
+            }
+            // what waits isn't in the text yet, whose last change VS Code would undo.
+            const isUndo = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z";
+            if (isUndo && (page.isWaiting || this.dropping.isHeld)) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (page.isWaiting) {
+                    page.takeBack();
+                } else {
+                    this.dropping.cancel();
+                }
+            } else if (event.key === "Escape" && (this.press || this.armed || this.dropping.isHeld || page.isWaiting)) {
                 event.preventDefault();
                 event.stopPropagation();
                 page.giveUp();
@@ -203,7 +225,7 @@ export class Editing {
         button.dataset.className = tool.className;
         button.addEventListener("pointerdown", event => {
             if (event.button === 0) {
-                this.begin(event, () => this.toolDrag(tool));
+                this.begin(event, turn => this.toolDrag(turn, tool));
             }
         });
         button.addEventListener("click", event => {
@@ -244,7 +266,7 @@ export class Editing {
 
     private begin(event: PointerEvent, start: Press["start"]): void {
         this.dragging = false;
-        this.press = { from: { x: event.clientX, y: event.clientY }, start, last: event };
+        this.press = { from: { x: event.clientX, y: event.clientY }, keys: this.page.selection, start, last: event };
     }
 
     private pressed(event: PointerEvent): void {
@@ -254,17 +276,17 @@ export class Editing {
             return;
         }
 
-        this.endSteps();
         const { page, armed } = this;
+        page.endLast();
         const at = this.pointOf(event);
         const handle = (event.target as HTMLElement).dataset.handle as Handle | undefined;
         if (armed) {
-            this.begin(event, () => this.drawDrag(armed, at));
+            this.begin(event, turn => this.drawDrag(turn, armed, at));
         } else if (handle) {
             const held = page.seen(page.selection.at(-1) ?? "");
             page.chosen();
             const meant = page.meant();
-            this.begin(event, () => this.resizeDrag(handle, held, meant()));
+            this.begin(event, turn => this.resizeDrag(turn, handle, held, meant()));
         } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
             const key = page.keyAt(event.target);
             if (key === undefined) {
@@ -278,7 +300,7 @@ export class Editing {
                 }
                 this.pressedOn = key;
                 const meant = page.meant();
-                this.begin(event, () => (page.canLayOut ? this.dropDrag(at, held, meant()) : this.moveDrag(held, meant())));
+                this.begin(event, turn => (page.canLayOut ? this.dropDrag(turn, at, held, meant()) : this.moveDrag(turn, held, meant())));
             }
         }
     }
@@ -301,20 +323,20 @@ export class Editing {
             this.drag.move(distance(press, event), event);
         } else if (!press.isDrag && isFar(press, event)) {
             press.isDrag = this.dragging = true;
-            this.page.whenCurrent(() => this.startDrag(press));
+            this.page.whenCurrent(turn => this.startDrag(turn, press));
         }
     }
 
     // a drag that waited goes on from where the mouse is, or lands where it was let go.
-    private startDrag(press: Press): void {
+    private startDrag(turn: Turn, press: Press): void {
         if (press.isGivenUp) {
             return;
         }
-        this.again = () => this.startDrag(press);
-        const drag = press.start();
+        this.again = () => turn.again();
+        const drag = press.start(turn);
         if (!drag) {
             press.isGivenUp = true;
-            this.page.refuse();
+            this.page.refuse(press.keys);
             return;
         }
         this.page.hold();
@@ -352,7 +374,7 @@ export class Editing {
             this.dragging = true;
             const [tool, at] = [this.armed, this.pointOf(event)];
             this.arm(undefined);
-            page.whenCurrent(() => this.add(tool, at));
+            page.whenCurrent(turn => this.add(turn, tool, at));
         } else if (pressedOn !== undefined) {
             this.dragging = true;
             if (page.selection.length > 1 && page.selection.includes(pressedOn)) {
@@ -386,11 +408,7 @@ export class Editing {
             if (drag) {
                 this.finish(drag);
             }
-            this.page.again(this.again);
-        }
-        if (this.stepped) {
-            this.dropSteps();
-            this.page.refuse();
+            this.again();
         }
     }
 
@@ -427,16 +445,12 @@ export class Editing {
         this.page.release();
     }
 
-    private send(action: EditAction): void {
-        this.page.edit(action);
-    }
-
     private originFor(control: FormControl): Point {
         return originFor(control, (control.parent && this.page.all.get(keyOf(control.parent))) || this.page.form);
     }
 
     // the controls go where the mouse takes the box it was pressed on, which may have been drawn elsewhere then.
-    private moveDrag(held: FormControl, selected: readonly FormControl[]): Drag | undefined {
+    private moveDrag(turn: Turn, held: FormControl, selected: readonly FormControl[]): Drag | undefined {
         const { page } = this;
         const lead = this.nowOf(held, selected);
         if (!lead) {
@@ -465,7 +479,7 @@ export class Editing {
                     this.say(at, placeText(at.left - origin.x, at.top - origin.y));
                 }
             },
-            drop: by => this.sendMoves(movesBy(by)),
+            drop: by => this.sendMoves(turn, movesBy(by)),
             end: () => {
                 page.place([]);
                 for (const box of carried) {
@@ -486,13 +500,13 @@ export class Editing {
 
     // on a platform that has panels, the controls go into the container they are dragged to. The mouse was pressed on a box where it was drawn then, and
     // holds the same part of it where the picture has it now.
-    private dropDrag(pressed: Point, held: FormControl, selected: readonly FormControl[]): Drag | undefined {
+    private dropDrag(turn: Turn, pressed: Point, held: FormControl, selected: readonly FormControl[]): Drag | undefined {
         const { dropping } = this;
         const lead = this.nowOf(held, selected);
         if (!lead) {
             return undefined;
         }
-        dropping.take(selected, keyOf(lead.control), heldAt(held.bounds, lead.bounds, pressed));
+        dropping.take(turn, selected, keyOf(lead.control), heldAt(held.bounds, lead.bounds, pressed));
         return {
             move: (_, event) => dropping.over(this.spotOf(event)),
             drop: (_, event) => {
@@ -503,7 +517,7 @@ export class Editing {
         };
     }
 
-    private resizeDrag(handle: Handle, held: FormControl | undefined, selected: readonly FormControl[]): Drag | undefined {
+    private resizeDrag(turn: Turn, handle: Handle, held: FormControl | undefined, selected: readonly FormControl[]): Drag | undefined {
         const { page } = this;
         const control = held && this.nowOf(held, selected);
         if (held ? !control || !hasHandle(control, handle) : selected.length > 0) {
@@ -521,7 +535,7 @@ export class Editing {
                 page.place([move]);
                 this.say(move, `${round(move.width)} × ${round(move.height)}`);
             },
-            drop: by => this.sendMoves([moveBy(by)]),
+            drop: by => this.sendMoves(turn, [moveBy(by)]),
             end: () => page.place([]),
         };
     }
@@ -538,7 +552,7 @@ export class Editing {
         };
     }
 
-    private drawDrag(tool: ToolboxClass, from: Point): Drag {
+    private drawDrag(turn: Turn, tool: ToolboxClass, from: Point): Drag {
         const box = (by: Point) => boxBetween(this.onGrid(from), this.onGrid({ x: from.x + by.x, y: from.y + by.y }, from));
         return {
             move: by => {
@@ -548,26 +562,26 @@ export class Editing {
             drop: by => {
                 const { left, top, width, height } = box(by);
                 if (width === 0 && height === 0) {
-                    this.add(tool, from);
+                    this.add(turn, tool, from);
                     return;
                 }
                 // a rectangle is where the user wants the control: over a panel, not in it. One without an area has the size of the class.
                 const size = width > 0 && height > 0 ? { width, height } : undefined;
                 this.arm(undefined);
-                this.sendAdd(tool, drawnIn(this.page.controls, this.page.all, from), { x: left, y: top }, size);
+                this.sendAdd(turn, tool, drawnIn(this.page.controls, this.page.all, from), { x: left, y: top }, size);
             },
             end: () => (this.rubber.hidden = true),
         };
     }
 
-    private toolDrag(tool: ToolboxClass): Drag {
+    private toolDrag(turn: Turn, tool: ToolboxClass): Drag {
         const { dropping, page } = this;
         let isBrought = false;
         const over = (event: PointerEvent) => {
             const spot = this.spotOf(event);
             if (!isBrought) {
                 isBrought = true;
-                dropping.bring(tool, spot);
+                dropping.bring(turn, tool, spot);
             }
             dropping.over(spot);
         };
@@ -587,7 +601,7 @@ export class Editing {
                     over(event);
                     dropping.letGo();
                 } else if (this.isOnForm(event)) {
-                    this.add(tool, this.pointOf(event));
+                    this.add(turn, tool, this.pointOf(event));
                 }
             },
             end: () => (this.ghost.hidden = true),
@@ -607,19 +621,19 @@ export class Editing {
     }
 
     // a click with a tool: its control goes there as if the tool had been dragged there.
-    private add(tool: ToolboxClass, point: Point): void {
-        this.again = () => this.add(tool, point);
+    private add(turn: Turn, tool: ToolboxClass, point: Point): void {
+        this.again = () => turn.again(next => this.add(next, tool, point));
         if (this.page.canLayOut) {
-            this.dropping.bring(tool, point);
+            this.dropping.bring(turn, tool, point);
             this.dropping.over({ ...point, isOutside: false });
             this.dropping.letGo();
         } else {
-            this.sendAdd(tool, containerAt(this.page.controls, point), this.onGrid(point));
+            this.sendAdd(turn, tool, containerAt(this.page.controls, point), this.onGrid(point));
         }
     }
 
-    private sendAdd(tool: ToolboxClass, container: FormControl | undefined, at: Point, size?: { width: number; height: number }): void {
-        this.send({
+    private sendAdd(turn: Turn, tool: ToolboxClass, container: FormControl | undefined, at: Point, size?: { width: number; height: number }): void {
+        turn.edit({
             kind: "add", className: tool.className, container: container?.control ?? null, page: container?.selectedPage ?? null,
             left: at.x, top: at.y, width: size?.width ?? null, height: size?.height ?? null,
         });
@@ -628,45 +642,46 @@ export class Editing {
     // in the selected container, or the one the selected control is in, or on the form: near its corner.
     private addAtDefault(tool: ToolboxClass): void {
         const meant = this.page.meant();
-        this.page.whenCurrent(() => {
+        this.page.whenCurrent(turn => {
             const last = meant().at(-1);
             const container = last && last.isShown ? [last, ...ancestorsOf(last, this.page.all)].find(control => control.isContainer) : undefined;
             const origin = originOf(container ?? this.page.form);
-            this.sendAdd(tool, container, { x: origin.x + GridSize, y: origin.y + GridSize });
+            this.sendAdd(turn, tool, container, { x: origin.x + GridSize, y: origin.y + GridSize });
         });
     }
 
-    private sendMoves(moves: readonly Move[]): void {
+    private sendMoves(turn: Turn, moves: readonly Move[]): void {
         const changed = moves.filter(move => {
             const now: Bounds = this.page.all.get(keyOf(move.control))?.bounds ?? this.page.formBounds;
             return move.left !== now.left || move.top !== now.top || move.width !== now.width || move.height !== now.height;
         });
         if (changed.length > 0) {
-            this.send({ kind: "place", moves: changed });
+            turn.edit({ kind: "place", moves: changed });
         }
     }
 
     // does something to the selected controls, once the picture has them as the text does; it says so when none of them is there any more.
-    private toSelected(act: (controls: readonly FormControl[]) => void): void {
+    private toSelected(act: (turn: Turn, controls: readonly FormControl[]) => void, more?: Pick<Waiting, "moves" | "isOpen">): Waiting {
         const { page } = this;
         const meant = page.meant();
-        const hadSome = page.selection.length > 0;
-        page.whenCurrent(() => {
+        const { selection } = page;
+        return page.whenCurrent(turn => {
             const controls = meant();
             if (controls.length > 0) {
-                act(controls);
-            } else if (hadSome) {
-                page.refuse();
+                act(turn, controls);
+            } else if (selection.length > 0) {
+                page.refuse(selection);
             }
-        });
+        }, more);
     }
 
     private delete(): void {
-        this.toSelected(controls => this.send({ kind: "delete", controls: controls.map(({ control }) => control) }));
+        this.toSelected((turn, controls) => turn.edit({ kind: "delete", controls: controls.map(({ control }) => control) }));
     }
 
     private openHandler(): void {
-        this.page.post({ type: "handler", control: this.page.selected().at(-1)?.control ?? null, event: null });
+        const control = this.page.selected().at(-1)?.control ?? null;
+        this.page.inTurn(turn => turn.openHandler(control, null));
     }
 
     private key(event: KeyboardEvent): void {
@@ -680,21 +695,11 @@ export class Editing {
             return;
         }
 
-        const arrows: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
-        const arrow = arrows[event.key];
-        if (arrow && event.repeat && !this.page.isCurrent) {
-            // a key held down goes on once the picture shows its last step: kept, its steps would go on after it is let go.
-        } else if (arrow) {
-            this.toSelected(controls => {
-                if (!controls.at(-1)!.isPlaced || event.shiftKey) {
-                    this.stepBy(controls, arrow, event.shiftKey, event.ctrlKey ? 1 : this.grid);
-                } else {
-                    this.sendSteps();
-                    this.page.whenCurrent(() => this.stepTo(controls, SideOf[event.key]));
-                }
-            });
+        const side = SideOf[event.key];
+        if (side) {
+            this.tap(side, event);
         } else {
-            this.endSteps();
+            this.page.endLast();
             if (event.key === "Delete" && !event.ctrlKey && !event.shiftKey) {
                 this.delete();
             } else if (event.key === "Enter" && !event.ctrlKey && this.canCode) {
@@ -719,65 +724,50 @@ export class Editing {
         this.page.choose(holder ? [keyOf(holder)] : [], { focus: true });
     }
 
-    // in a container that places its controls, an arrow key asks the platform for the next place that way.
-    private stepTo(selected: readonly FormControl[], direction: Side): void {
-        const { page } = this;
-        const controls = takeable(selected, page.controls, page.all).map(({ control }) => control);
-        if (controls.length > 0) {
-            this.send({ kind: "step", controls, direction });
-        }
-    }
-
-    // an arrow key moves the selection to the next line of the grid, or its right or bottom side with Shift, and by one with Ctrl. A key held down
-    // moves the boxes, and the text once it is let go: one step to undo.
-    private stepBy(selected: readonly FormControl[], { x, y }: Point, resize: boolean, grid: number): void {
-        const { page } = this;
-        const lead = selected.at(-1)!;
-        if (!(resize ? lead.canResize : lead.canMove)) {
+    // an arrow key moves the selection to the next line of the grid, or its right or bottom side with Shift, and by one with Ctrl. The boxes move at once.
+    // The text has the steps once the key is up and the picture is there: all those since then are one change, and one step to undo.
+    private tap(side: Side, { shiftKey: isResize, ctrlKey, repeat }: KeyboardEvent): void {
+        const { page, steps } = this;
+        // in a container that places its controls, the next place that way is the platform's to say: a key held down goes on once the picture shows its
+        // last step, or its steps would go on after it is let go.
+        const isArranged = !isResize && (page.selected().at(-1)?.isPlaced || (!page.isCurrent && this.dropping.isArranging));
+        if (isArranged && repeat && !page.isCurrent) {
             return;
         }
 
-        if (!this.stepped) {
-            // what was dropped is in the picture by now: it puts no box back later, over the steps.
-            this.dropping.settled();
-            page.hold();
+        const tap = { ...WayOf[side], side, grid: ctrlKey ? 1 : this.grid };
+        if (steps && steps.isResize === isResize && page.canJoin(steps.waiting)) {
+            steps.taps.push(tap);
+            steps.waiting.isOpen = !isArranged;
+            page.redraw();
+            return;
         }
-        const before = new Map(this.stepped?.map(move => [keyOf(move.control), move]));
-        const now = (control: FormControl): Bounds => before.get(keyOf(control.control)) ?? control.bounds;
-        const { left, top, width, height } = now(lead);
-        const origin = this.originFor(lead);
-        if (resize) {
-            this.stepped = [{
-                control: lead.control, left, top,
-                width: x ? Math.max(1, step(left + width, origin.x, grid, x) - left) : width,
-                height: y ? Math.max(1, step(top + height, origin.y, grid, y) - top) : height,
-            }];
-        } else {
-            const controls = movable(selected, page.all);
-            const dx = x ? step(left, origin.x, grid, x) - left : 0;
-            const dy = y ? step(top, origin.y, grid, y) - top : 0;
-            this.stepped = controls.map(control => ({ control: control.control, ...now(control), left: now(control).left + dx, top: now(control).top + dy }));
-        }
-        page.place(this.stepped);
+
+        const taps = [tap];
+        const meant = page.meant();
+        const waiting = this.toSelected((turn, controls) => {
+            if (controls.at(-1)!.isPlaced && !isResize) {
+                this.stepTo(turn, controls, taps);
+            } else {
+                this.sendMoves(turn, stepped(controls, taps, isResize, page.form, page.all));
+            }
+            page.redraw();
+        }, isArranged ? undefined : { isOpen: true, moves: all => stepped(meant(all), taps, isResize, page.form, all) });
+        this.steps = { isResize, taps, waiting };
     }
 
-    // the key is up, or the user goes elsewhere: the steps are sent, and so are those that wait, once they are made.
-    private endSteps(): void {
-        if (this.stepped || this.page.isWaiting) {
-            this.page.whenCurrent(() => this.sendSteps());
+    // each step is the platform's next place that way from the one before. A panel without a name has another number after a step, which the picture tells.
+    private stepTo(turn: Turn, selected: readonly FormControl[], taps: Steps["taps"]): void {
+        const { page } = this;
+        const controls = takeable(selected, page.controls, page.all).map(({ control }) => control);
+        if (controls.length === 0) {
+            return;
         }
-    }
-
-    private sendSteps(): void {
-        this.sendMoves(this.stepped ?? []);
-        this.dropSteps();
-    }
-
-    private dropSteps(): void {
-        if (this.stepped) {
-            this.stepped = undefined;
-            this.page.place([]);
-            this.page.release();
+        for (const { side } of taps.splice(0, controls.some(isPanelId) ? 1 : taps.length)) {
+            turn.edit({ kind: "step", controls, direction: side });
+        }
+        if (taps.length > 0) {
+            turn.again();
         }
     }
 
@@ -802,7 +792,7 @@ export class Editing {
         const isForm = this.page.selection.length === 0;
         this.handles.hidden = !this.canEdit || !(isForm ? this.page.form?.canResize ?? true : control?.isShown && control.canResize);
         this.handles.classList.toggle("form", isForm);
-        const box = at ?? control?.bounds ?? this.page.formBounds;
+        const box = at ?? (control && (this.page.seen(keyOf(control.control)) ?? control).bounds) ?? this.page.formBounds;
         setBox(this.handles, box);
         for (const handle of this.handles.querySelectorAll<HTMLElement>(".handle")) {
             handle.hidden = control !== undefined && !offers(control, handle.dataset.handle as Handle);
@@ -816,6 +806,9 @@ export class Editing {
 
 // the side each arrow key points to.
 const SideOf: Readonly<Record<string, Side>> = { ArrowLeft: "left", ArrowUp: "top", ArrowRight: "right", ArrowDown: "bottom" };
+
+// the way each side is.
+const WayOf: Readonly<Record<Side, Point>> = { left: { x: -1, y: 0 }, top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 } };
 
 // the handle in the middle of each side.
 const HandleOf: Readonly<Record<Side, Handle>> = { left: "w", top: "n", right: "e", bottom: "s" };

@@ -23,6 +23,41 @@ const strings = JSON.parse(document.getElementById("strings")!.textContent!) as 
 /** The items dialog that is open: whose items it has, and how far the user is with it. */
 type OpenItems = ItemsSoFar & { readonly controls: readonly ControlId[]; readonly property: string };
 
+/** What changes the form or its code: only a turn sends one. */
+type Change = Extract<FromPage, { readonly type: "edit" | "rename" | "handler" | "askName" }>;
+
+/** An items dialog that sets its items, and hears what came of it. */
+interface FromDialog {
+    readonly was: DesignerItems;
+    readonly answered: (problem: string | null) => boolean;
+}
+
+/** The turn of something the user did. It is the only way to change the form, and the page gives one to each thing the user does, in order. */
+export interface Turn {
+    /** Asks the platform for an edit. What a move changes is shown at once. */
+    edit(action: EditAction, dialog?: FromDialog): void;
+    rename(control: ControlId | null, newName: string): void;
+    openHandler(control: ControlId | null, event: string | null): void;
+    /** Has the editor ask for a control's new name, in its box. */
+    askName(control: ControlId | null): void;
+    /** What was being done goes by an old picture now: it is done again, or something else is, on the next one and before the rest. */
+    again(run?: (turn: Turn) => void): void;
+}
+
+/** Something the user did that has its turn to come. */
+export interface Waiting {
+    readonly run: (turn: Turn) => void;
+    /** Whether it goes by where the controls are, and so by the picture of the latest text; what only names its controls waits for its turn alone. */
+    readonly byPicture: boolean;
+    /** How many times the selection had been chosen, and the version of the text in the picture, when the user did it. */
+    readonly choices: number;
+    readonly version: number;
+    /** Where it takes the controls from where they are, when the page shows that at once. */
+    readonly moves?: (all: ReadonlyMap<string, FormControl>) => readonly Move[];
+    /** The user is still at it, with a key down. */
+    isOpen?: boolean;
+}
+
 /** The page, and what it shows. */
 export class Page {
     readonly strings = strings;
@@ -32,9 +67,9 @@ export class Page {
     readonly canvas = el("div", { class: "canvas" }, this.surface);
     readonly body = el("div", { class: "body" }, this.canvas);
     readonly folds = new Folds((group, folded) => this.post({ type: "fold", group, folded }));
-    readonly events = new EventList(strings, (control, event) => this.post({ type: "handler", control, event }));
-    readonly properties = new PropertyList(strings, (controls, property, value, font) => this.set({ kind: "set", controls, property, value, font }),
-        (control, newName) => this.rename(control, newName), this.folds, (controls, property, was) => {
+    readonly events = new EventList(strings, (control, event) => this.inTurn(turn => turn.openHandler(control, event)));
+    readonly properties = new PropertyList(strings, (controls, property, value, font) => this.inTurn(turn => turn.edit({ kind: "set", controls, property, value, font })),
+        (control, newName) => this.inTurn(turn => turn.rename(control, newName)), this.folds, (controls, property, was) => {
             const name = controls.length === 1 ? titleOf(this.all.get(keyOf(controls[0]))!) : format(strings.severalControls, controls.length);
             return this.editItems({ controls, property, ...newDialog(format(strings.itemsOf, property, name), was) });
         });
@@ -71,11 +106,11 @@ export class Page {
     private panelsFrom = 0;
     // the version of the text, as far as the editor has told.
     private textVersion = 0;
-    // what the user did that goes by the picture, while the picture wasn't that of the text, in its order.
-    private waits: { readonly run: () => void; readonly choices: number }[] = [];
+    // what the user did whose turn is to come, in its order.
+    private waits: Waiting[] = [];
     private isGoingOn = false;
-    // how many times the selection had been chosen when the user did what is being done.
-    private since = 0;
+    // the controls the user deleted, until a picture has them again.
+    private removed: readonly string[] = [];
     // the user leaves the designer once what waits is done.
     private isLeaving = false;
     // the last refusal, and the version of the text it was for.
@@ -106,7 +141,9 @@ export class Page {
     private refusal: string | undefined;
 
     private readonly boxes = new Map<string, HTMLElement>();
-    // the controls where their boxes are drawn: during a drag, and after a drop until its picture, that isn't where the picture has them.
+    // what a drag moves now, or a drop until its picture.
+    private moves: readonly Move[] = [];
+    // the controls where their boxes are drawn: with those moves, and with the steps of the arrow keys that wait, that isn't where the picture has them.
     private placed: readonly FormControl[] = [];
     private readonly keptErrors = new Kept<{ readonly item: HTMLElement; at: TextPosition }>();
     private readonly keptOptions = new Kept<HTMLOptionElement>();
@@ -276,7 +313,7 @@ export class Page {
     private editItems(open: OpenItems): Promise<void> {
         const { controls, property, was } = open;
         const dialog = this.dialog = askItems(this.strings, open,
-            (items, answered) => this.set({ kind: "set", controls, property, value: null, items }, { was, answered }),
+            (items, answered) => this.inTurn(turn => turn.edit({ kind: "set", controls, property, value: null, items }, { was, answered })),
             now => {
                 this.openItems = now && { controls, property, ...now };
                 this.keep();
@@ -303,7 +340,8 @@ export class Page {
         this.drawBoxes();
     }
 
-    post(message: FromPage): void {
+    /** Tells the editor something that changes neither the form nor its code: a change takes a turn. */
+    post(message: Exclude<FromPage, Change>): void {
         editor.postMessage(message);
     }
 
@@ -312,8 +350,8 @@ export class Page {
         return this.controlsOf(this.selection);
     }
 
-    private controlsOf(keys: readonly string[]): FormControl[] {
-        return keys.map(key => this.all.get(key)).filter(control => control !== undefined);
+    private controlsOf(keys: readonly string[], all = this.all): FormControl[] {
+        return keys.map(key => all.get(key)).filter(control => control !== undefined);
     }
 
     // whether a key is still that of the same control as in the picture of an older version: a panel's number may be another's.
@@ -322,9 +360,9 @@ export class Page {
     }
 
     /** The selected controls for an action that may wait: those the last edit selects, or those there are now once the user has chosen others. */
-    meant(): () => FormControl[] {
+    meant(): (all?: ReadonlyMap<string, FormControl>) => FormControl[] {
         const { choices, selection, shownVersion } = this;
-        return () => this.controlsOf(choices === this.choices ? this.selection : selection.filter(key => this.isStill(key, shownVersion)));
+        return all => this.controlsOf(choices === this.choices ? this.selection : selection.filter(key => this.isStill(key, shownVersion)), all);
     }
 
     /** The user holds on to what is selected: an edit on its way selects nothing else. */
@@ -342,16 +380,57 @@ export class Page {
         return this.waits.length > 0;
     }
 
-    /** Does what goes by the picture: now, or on the picture of the latest text once it is there. */
-    whenCurrent(run: () => void): void {
-        this.waits.push({ run, choices: this.choices });
-        this.goOn();
+    /** Does what goes by the picture, in its turn: now, or on the picture of the latest text once it is there. */
+    whenCurrent(run: Waiting["run"], more?: Pick<Waiting, "moves" | "isOpen">): Waiting {
+        return this.wait({ run, byPicture: true, choices: this.choices, version: this.shownVersion, ...more });
     }
 
-    /** What was being done goes by an old picture now: it is done again before the rest, on the next one. */
-    again(run: () => void): void {
-        this.waits.unshift({ run, choices: this.since });
+    /** Does what goes by no place, in its turn: at once, when nothing the user did before waits. */
+    inTurn(run: Waiting["run"]): void {
+        this.wait({ run, byPicture: false, choices: this.choices, version: this.shownVersion });
+    }
+
+    private wait(waiting: Waiting): Waiting {
+        this.endLast();
+        this.waits.push(waiting);
         this.goOn();
+        // its turn may have come already.
+        if (waiting.moves && this.isWaiting) {
+            this.redraw();
+        }
+        return waiting;
+    }
+
+    /** The user has done the last thing that waits. */
+    endLast(): void {
+        const last = this.waits.at(-1);
+        if (last?.isOpen) {
+            last.isOpen = false;
+            this.goOn();
+        }
+    }
+
+    /** Whether what the user does now can be added to something that waits: it is the last, and the user has chosen no other control since. */
+    canJoin(waiting: Waiting): boolean {
+        return this.waits.at(-1) === waiting && waiting.choices === this.choices;
+    }
+
+    private isReady({ isOpen, byPicture }: Waiting): boolean {
+        return !isOpen && (byPicture ? this.isCurrent : !this.editing.dropping.isHeld);
+    }
+
+    private turnOf(waiting: Waiting): Turn {
+        const send = (change: Change) => editor.postMessage(change);
+        return {
+            edit: (action, dialog) => this.edit(waiting, action, dialog),
+            rename: (control, newName) => this.rename(waiting, control, newName),
+            openHandler: (control, event) => send({ type: "handler", control, event }),
+            askName: control => send({ type: "askName", control }),
+            again: (run = waiting.run) => {
+                this.waits.unshift({ ...waiting, run });
+                this.goOn();
+            },
+        };
     }
 
     private goOn(): void {
@@ -359,14 +438,14 @@ export class Page {
             return;
         }
         this.isGoingOn = true;
-        while (this.isWaiting && this.isCurrent) {
-            const { run, choices } = this.waits.shift()!;
-            this.since = choices;
-            run();
+        while (this.isWaiting && this.isReady(this.waits[0])) {
+            const next = this.waits.shift()!;
+            next.run(this.turnOf(next));
         }
         this.isGoingOn = false;
-        this.editing.showWait(this.isWaiting);
-        if (this.isWaiting && this.asked.size === 0) {
+        // what the page shows already isn't said to wait.
+        this.editing.showWait(this.waits.some(({ moves }) => !moves));
+        if (this.isWaiting && !this.isCurrent && this.asked.size === 0) {
             this.post({ type: "picture" });
         }
         if (this.isLeaving && !this.isWaiting && !this.editing.dropping.isHeld) {
@@ -378,12 +457,37 @@ export class Page {
     /** Gives up what waits, a drag that has yet to begin among it. */
     giveUp(): void {
         this.editing.gaveUp();
-        this.waits = [];
+        this.leaveOut(this.waits);
+    }
+
+    // no picture comes: what goes by one is given up, and a value is still set.
+    private giveUpPicture(): void {
+        this.editing.gaveUp();
+        this.leaveOut(this.waits.filter(({ byPicture }) => byPicture));
+    }
+
+    /** Takes back the last thing the user did, which waits. */
+    takeBack(): void {
+        this.leaveOut(this.waits.slice(-1));
+    }
+
+    private leaveOut(out: readonly Waiting[]): void {
+        this.waits = this.waits.filter(waiting => !out.includes(waiting));
+        if (out.some(({ moves }) => moves)) {
+            this.redraw();
+        }
+        // the list of properties has a value that isn't set: it is asked for what the text says.
+        if (out.some(({ byPicture }) => !byPicture)) {
+            this.post({ type: "select", controls: this.idsOf(this.selection), reveal: false });
+        }
         this.goOn();
     }
 
-    /** Says that an action can't be done on the text there is now. */
-    refuse(): void {
+    /** Says that an action can't be done on the text there is now, unless it was for controls that the user has deleted. */
+    refuse(keys: readonly string[]): void {
+        if (keys.length > 0 && keys.every(key => this.removed.includes(key))) {
+            return;
+        }
         this.refused = { version: this.textVersion, problem: strings.textChanged };
         this.say(strings.textChanged);
     }
@@ -396,6 +500,7 @@ export class Page {
             field.blur();
             field.focus();
         }
+        this.endLast();
         this.isLeaving = true;
         this.goOn();
     }
@@ -412,7 +517,7 @@ export class Page {
         // an edit on its way has its own picture to come.
         if (this.asked.size === 0) {
             this.editing.dropping.settled();
-            this.giveUp();
+            this.giveUpPicture();
         }
     }
 
@@ -494,8 +599,7 @@ export class Page {
         this.goOn();
     }
 
-    /** Asks the platform for an edit, of the text the picture shows. What a move changes is shown at once. */
-    edit(action: EditAction, dialog?: { readonly was: DesignerItems; readonly answered: (problem: string | null) => boolean }): void {
+    private edit({ choices, byPicture, version }: Waiting, action: EditAction, dialog?: FromDialog): void {
         this.hold();
         this.toSelect = undefined;
         if (action.kind === "place") {
@@ -506,30 +610,30 @@ export class Page {
                 this.form = { ...this.form, bounds: { ...this.form.bounds, width: size.width, height: size.height } };
             }
         }
-        this.asked.set(++this.lastEdit, this.since);
+        if (action.kind === "delete") {
+            this.removed = [...this.removed, ...action.controls.map(keyOf)];
+        }
+        this.asked.set(++this.lastEdit, choices);
         if (dialog) {
             this.waiters.set(this.lastEdit, dialog.answered);
         }
-        this.post({ type: "edit", id: this.lastEdit, action, version: this.shownVersion, was: dialog?.was });
-    }
-
-    // a value goes by no place: it waits for no picture.
-    private set(...edit: Parameters<Page["edit"]>): void {
-        this.since = this.choices;
-        this.edit(...edit);
+        // the text its places are of, or the one that has the numbers of the panels it names.
+        const change: Change = { type: "edit", id: this.lastEdit, action, version: byPicture ? this.shownVersion : version, was: dialog?.was };
+        editor.postMessage(change);
     }
 
     // a rename is answered as an edit: what is shown waits for it.
-    private rename(control: ControlId | null, newName: string): void {
+    private rename(waiting: Waiting, control: ControlId | null, newName: string): void {
         // a panel that has no name isn't in the code: its first name is a property like another.
         if (isPanelId(control)) {
-            this.set({ kind: "set", controls: [control!], property: NameProperty, value: newName });
+            this.edit(waiting, { kind: "set", controls: [control!], property: NameProperty, value: newName });
             return;
         }
         this.hold();
         this.toSelect = undefined;
-        this.asked.set(++this.lastEdit, this.choices);
-        this.post({ type: "rename", id: this.lastEdit, control, newName });
+        this.asked.set(++this.lastEdit, waiting.choices);
+        const change: Change = { type: "rename", id: this.lastEdit, control, newName };
+        editor.postMessage(change);
         // VS Code opens another page for a form under its new name: what is typed here until then would be lost.
         if (control === null) {
             this.formRename = this.lastEdit;
@@ -546,7 +650,7 @@ export class Page {
             if (isPanelId(control)) {
                 this.properties.goTo(NameProperty);
             } else {
-                this.post({ type: "askName", control });
+                this.inTurn(turn => turn.askName(control));
             }
         }
     }
@@ -607,7 +711,18 @@ export class Page {
 
     /** Draws the boxes where moves put them, with what is in a container that moves; no move puts each back in its place. */
     place(moves: readonly Move[]): void {
-        const controls = this.placed = withMoves(this.controls, moves);
+        this.moves = moves;
+        this.redraw();
+    }
+
+    // where the controls are, with what a drag moves, and then with the steps that wait.
+    private ahead(): readonly FormControl[] {
+        return this.waits.reduce((controls, { moves }) => (moves ? withMoves(controls, moves(byKey(controls))) : controls), withMoves(this.controls, this.moves));
+    }
+
+    /** Draws the boxes where the controls are now: a step was added to those that wait, or they were sent. */
+    redraw(): void {
+        const controls = this.placed = this.ahead();
         for (const control of controls) {
             const box = this.boxes.get(keyOf(control.control));
             if (box) {
@@ -615,7 +730,7 @@ export class Page {
             }
         }
         const last = this.selection.at(-1);
-        this.editing.drawHandles(controls.find(control => keyOf(control.control) === last)?.bounds ?? moves.find(move => move.control === null));
+        this.editing.drawHandles(controls.find(control => keyOf(control.control) === last)?.bounds ?? this.moves.find(move => move.control === null));
     }
 
     /** Leaves the form for the list of its controls. */
@@ -657,7 +772,7 @@ export class Page {
             this.editing.dropping.settled();
             // nothing waits for a picture that the text there is doesn't have.
             if (version === this.textVersion) {
-                this.giveUp();
+                this.giveUpPicture();
             }
             return;
         }
@@ -678,6 +793,7 @@ export class Page {
         this.form = this.drawnForm = result.controls.find(control => control.control === null);
         this.controls = this.drawn = controlsOn(result.controls);
         this.all = byKey(this.controls);
+        this.removed = this.removed.filter(key => !this.all.has(key));
         const kept = first && this.selectionByName
             ? this.selection.map(name => this.controls.find(control => titleOf(control) === name)).filter(control => control !== undefined).map(control => keyOf(control.control))
             : this.selection.filter(key => this.isStill(key, before));
@@ -719,8 +835,9 @@ export class Page {
     }
 
     private drawBoxes(): void {
-        this.placed = this.controls;
-        const shown = this.controls.filter(control => control.isShown);
+        this.moves = [];
+        this.placed = this.ahead();
+        const shown = this.placed.filter(control => control.isShown);
         const keys = new Set(shown.map(control => keyOf(control.control)));
         for (const [key, box] of this.boxes) {
             if (!keys.has(key)) {

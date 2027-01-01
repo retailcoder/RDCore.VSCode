@@ -775,9 +775,10 @@ class Designer {
         this.post({ type: "slots", id, result });
     }
 
-    // whether an action has places of another text, or names a panel by the number it had there: a value, or a control to delete, has neither.
+    // whether an action has places of another text, or names a panel by the number it had there: a value, a control to delete, or a step to the next
+    // place in a panel, has neither.
     private isStale(action: EditAction, read: number): boolean {
-        return (read !== this.version && action.kind !== "set" && action.kind !== "delete") || (read < this.panelsFrom && namesPanel({ action }));
+        return (read !== this.version && !["set", "delete", "step"].includes(action.kind)) || (read < this.panelsFrom && namesPanel({ action }));
     }
 
     private async change(action: EditAction, read: number): Promise<{ select: readonly ControlId[]; problem: string | null }> {

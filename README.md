@@ -134,7 +134,7 @@ RDCore v0.8.0-alpha or later adds an icon for each control in the toolbox, and w
 - **Groups:** the groups of the toolbox and of the properties fold. The folded groups, the widths of the panels and the tab stay as you left them.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
 - **Undo:** each change is a small edit of the text, which VS Code undoes and saves like any other. Your comments and spacing stay.
-- **Acting before the picture is redrawn:** you don't have to wait for it. What you do with the picture, such as a drag or an arrow key, is done once the picture of the latest text is there. Esc gives it up.
+- **Acting before the picture is redrawn:** you don't have to wait for it. What you do is done in order: a drag is done once the picture of the latest text is there, and so is a value you set after it. The arrow keys move the control at once, and the steps that wait are one change of the text. Until it is done, Ctrl+Z takes back the last thing you did, and Esc gives up all of it.
 
 The keys on the picture are:
 

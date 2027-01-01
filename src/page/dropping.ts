@@ -6,7 +6,7 @@ import { el } from "./dom";
 import { type Point } from "./layout";
 import { placeText, setBox } from "./editing";
 import { Room } from "./room";
-import type { Page } from "./main";
+import type { Page, Turn } from "./main";
 
 /** Where the mouse is on the picture, and whether that is out of the drawing, over the toolbox or the properties. */
 export interface Spot extends Point {
@@ -18,6 +18,8 @@ export type Say = (at: Bounds, text: string | undefined, isRefused: boolean) => 
 
 export class Dropping {
     private drag: Drag | undefined;
+    // whose turn the drag is: what it drops is done in it.
+    private turn: Turn | undefined;
     private spot: Spot | undefined;
     private readonly answers = new Map<string, DropResult | undefined>();
     // which container each question was about; an answer to an older drag, or to a page before this one, is of none.
@@ -56,13 +58,18 @@ export class Dropping {
         return this.held;
     }
 
+    /** Whether what was dropped goes to a place that the page doesn't know yet, in a container that places its controls. */
+    get isArranging(): boolean {
+        return (this.held || this.settling) && this.plan?.at === undefined;
+    }
+
     /** Begins a drag of controls, by the one under the mouse. */
-    take(controls: readonly FormControl[], leadKey: string, from: Point): void {
+    take(turn: Turn, controls: readonly FormControl[], leadKey: string, from: Point): void {
         this.clear();
         const { page } = this;
         const dragged = takeable(controls, page.controls, page.all);
         if (dragged.length > 0) {
-            this.begin({ dragged, starts: dragged.map(({ bounds }) => bounds), lead: Math.max(0, dragged.findIndex(({ control }) => keyOf(control) === leadKey)), from });
+            this.begin(turn, { dragged, starts: dragged.map(({ bounds }) => bounds), lead: Math.max(0, dragged.findIndex(({ control }) => keyOf(control) === leadKey)), from });
             const first = this.drag && toAskFirst(this.drag);
             if (first) {
                 this.ask(first);
@@ -71,14 +78,15 @@ export class Dropping {
     }
 
     /** Begins a drag of a new control, whose corner is at the mouse. */
-    bring(tool: ToolboxClass, from: Point): void {
-        this.begin({ dragged: [], tool, starts: [{ left: from.x, top: from.y, width: tool.width, height: tool.height }], lead: 0, from });
+    bring(turn: Turn, tool: ToolboxClass, from: Point): void {
+        this.begin(turn, { dragged: [], tool, starts: [{ left: from.x, top: from.y, width: tool.width, height: tool.height }], lead: 0, from });
     }
 
-    private begin(drag: Omit<Drag, "form" | "controls" | "all">): void {
+    private begin(turn: Turn, drag: Omit<Drag, "form" | "controls" | "all">): void {
         this.clear();
         const { form, controls, all } = this.page;
         if (form) {
+            this.turn = turn;
             this.drag = { ...drag, form, controls, all };
         }
     }
@@ -149,7 +157,7 @@ export class Dropping {
                 page.place([...drag.dragged.map(({ control }, index) => ({ control, ...release.landing[index] })), ...moves]);
             }
             this.hush();
-            page.edit(release.action);
+            this.turn!.edit(release.action);
         } else {
             this.clear();
         }

@@ -242,16 +242,16 @@ test("a control that the text has no more is said to be gone, by a drag and by D
     }
 });
 
-test("arrow keys held down as the text changes put the control back, and say so", async () => {
+test("an arrow key held down as the text changes moves the control on from where the text has it then", async () => {
     const designer = await open();
     await select("cmdFree")(designer);
     await designer.key("ArrowRight");
-    const other = text.replace("Caption=\"Free\"", "Caption=\"Typed\"");
-    designer.text = other;
+    designer.text = text.replace("Left=\"16\" Top=\"152\"", "Left=\"104\" Top=\"160\"");
     await designer.settle();
+    assert.deepEqual(designer.at("cmdFree"), [112, 160]);
     designer.page.keyUp();
     await designer.settle();
-    assert.deepEqual([designer.text, designer.at("cmdFree"), designer.said()], [other, [16, 152], "textChanged"]);
+    assert.deepEqual([placeIn(designer, "cmdFree"), designer.said()], ["Left=\"112\" Top=\"160\" Width=\"96\" Height=\"32\"", null]);
 });
 
 test("a picture overtaken by each of several changes of the text is no failure: a drag waits for the one of the last", async () => {
