@@ -21,7 +21,11 @@ const option = (name, otherwise) => {
 const delays = { drop: Number(option("drop", 80)), edit: Number(option("edit", 60)), show: Number(option("show", 120)) };
 
 const extension = path.join(here, "extension");
+// the designer's editor hears and tells its page through the log (log.ts).
+const logged = { name: "logged", setup: build => build.onResolve({ filter: /^vscode$/ }, ({ importer }) =>
+    (path.basename(importer) === "designerEditor.ts" ? { path: path.join(root, "test/standin/log.ts") } : { path: "vscode", external: true })) };
 await esbuild.build({
+    plugins: [logged],
     absWorkingDir: root, entryPoints: ["test/standin/extension.ts"], outfile: path.join(extension, "dist/extension.js"), bundle: true, format: "cjs", platform: "node",
     external: ["vscode"], logLevel: "warning",
 });
@@ -30,6 +34,8 @@ await esbuild.build({
     logLevel: "warning",
 });
 
+const page = path.join(extension, "dist/designer.js");
+fs.writeFileSync(page, fs.readFileSync(path.join(root, "test/standin/mouse.js"), "utf8") + fs.readFileSync(page, "utf8"));
 if (!slides) {
     fs.appendFileSync(path.join(extension, "dist/designer.css"), "\n.piece { transition: none; }\n");
 }
@@ -69,11 +75,15 @@ if (!program) {
     console.error("VS Code isn't where it is usually installed. Set VSCODE_PATH to its program.");
     process.exit(1);
 }
+// what the mouse did and what the page and the stand-in told each other, without any name or text of the form. One file for each window, kept.
+const log = path.join(here, "logs", `${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+fs.mkdirSync(path.dirname(log), { recursive: true });
 // started from a terminal of VS Code, the new window must not think it is that one's.
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_|VSCODE_)/.test(name)));
 const port = option("port");
 spawn(program, [
     project, path.join(project, "Panels.xaml"), `--extensionDevelopmentPath=${extension}`, `--user-data-dir=${path.join(here, "user")}`, `--extensions-dir=${path.join(here, "extensions")}`,
     "--new-window", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", ...(port ? [`--remote-debugging-port=${port}`] : []),
-], { env: { ...env, RDCORE_STANDIN_DELAYS: JSON.stringify(delays) }, detached: true, stdio: "ignore" }).unref();
+], { env: { ...env, RDCORE_STANDIN_DELAYS: JSON.stringify(delays), RDCORE_STANDIN_LOG: log }, detached: true, stdio: "ignore" }).unref();
 console.log("VS Code opens on a form with the four panels. Drag its controls, or drag new ones from the toolbox.");
+console.log(`What the mouse does there is logged, without the form's names and text, in ${log}`);

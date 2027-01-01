@@ -5,6 +5,7 @@ import { type DesignerPlatform, registerDesigner } from "../../src/designerEdito
 import { LayoutVersion } from "../../src/designer";
 // @ts-expect-error: the tests are plain JavaScript.
 import { answer } from "./platform.mjs";
+import { write } from "./log";
 
 const delays: Readonly<Record<string, number>> = JSON.parse(process.env.RDCORE_STANDIN_DELAYS ?? "{}");
 
@@ -15,9 +16,17 @@ export function activate(context: vscode.ExtensionContext): void {
         version: () => LayoutVersion,
         request: async (method, params) => {
             const name = method.split("/").at(-1)!;
+            write(`asked ${name}`);
             await new Promise(resolve => setTimeout(resolve, delays[name] ?? 20));
-            // as over the pipe: the answer is made of a copy.
-            return JSON.parse(JSON.stringify(answer(method, JSON.parse(JSON.stringify(params)))));
+            try {
+                // as over the pipe: the answer is made of a copy.
+                const result = JSON.parse(JSON.stringify(answer(method, JSON.parse(JSON.stringify(params)))));
+                write(`answered ${name}${result.problem ? ", with a problem" : ""}${result.slots ? `, ${result.slots.length} slots` : ""}`);
+                return result;
+            } catch (error) {
+                write(`failed ${name}`);
+                throw error;
+            }
         },
         applyEdit: async () => false,
         uriOf: uri => vscode.Uri.parse(uri),
