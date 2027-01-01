@@ -596,7 +596,7 @@ class Designer {
         return this.platform.request<T>(method, this.names.asked(params));
     }
 
-    private requestOfText<T>(method: string, params: AboutControls & { readonly scale?: number }): Promise<T> {
+    private requestOfText<T>(method: string, params: AboutControls & { readonly scale?: number; readonly designerVersion?: number }): Promise<T> {
         return this.request<T>(method, { uri: this.document.uri.toString(), text: this.document.getText(), ...params } as AboutControls);
     }
 
@@ -656,7 +656,7 @@ class Designer {
         this.post({ type: "folded", groups: this.folded });
         if (canEdit) {
             this.act(async () => {
-                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, {});
+                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, { designerVersion: LayoutVersion });
                 this.post({ type: "toolbox", classes });
             });
         }
@@ -689,7 +689,7 @@ class Designer {
             result = version < this.panelsFrom && namesPanel({ container, controls })
                 ? { slots: [], problem: changing() }
                 : this.names.slots(await this.requestOfText<DropResult>(DropMethod, {
-                    container, page, controls, className, scale: this.scale, pages: this.pages,
+                    designerVersion: LayoutVersion, container, page, controls, className, scale: this.scale, pages: this.pages,
                 } as AboutControls));
         } catch (error) {
             this.platform.log(`The form designer couldn't ask where controls go: ${(error as Error).message}`);
@@ -815,7 +815,7 @@ class Designer {
 
         const { version } = this;
         const { state } = this.names;
-        const result = await this.requestOfText<ShowResult>(ShowMethod, { scale: this.scale, pages: this.pages });
+        const result = await this.requestOfText<ShowResult>(ShowMethod, { designerVersion: LayoutVersion, scale: this.scale, pages: this.pages });
         // a control has another name since: the picture of the text that has it follows.
         if (this.names.state !== state) {
             return;
