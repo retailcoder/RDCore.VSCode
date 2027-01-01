@@ -4,6 +4,7 @@
 import * as esbuild from "esbuild";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { knownTo } from "../standin/platform.mjs";
 import { loadPage } from "./page.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -157,7 +158,7 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
                 })],
             };
         },
-        properties(form, { controls }) {
+        properties(form, { controls, designerVersion = 0 }) {
             const all = controls.length ? controls.map(control => find(form, control)) : [form];
             const property = (name, key) => ({
                 name, category: "Misc", description: "", value: all.every(one => one[key] === all[0][key]) ? String(all[0][key]) : null, isDefault: true, editor: "text",
@@ -177,7 +178,7 @@ export async function openDesigner(controls, { version = 3, text, answer: answer
                     } : null,
                 });
             }
-            return { properties, problem: null };
+            return { properties: properties.map(property => knownTo(designerVersion, property)), problem: null };
         },
         events(form, { control }) {
             if (control) {

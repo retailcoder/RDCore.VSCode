@@ -105,6 +105,20 @@ select, input { min-height: var(--control-height); color: var(--vscode-input-for
 .reset, .more { min-width: var(--control-height); min-height: var(--control-height); padding: 0 4px; background: none; border: 0; cursor: pointer; }
 .more { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-contrastBorder, var(--vscode-dropdown-border, transparent)); border-radius: 2px; }
 .more:hover { background: var(--vscode-button-secondaryHoverBackground); }
+/* the sides of a control: each switch is a box with its side drawn thick, and filled where the control holds on to that side. */
+.sides { display: flex; flex: 1; gap: 4px; min-width: 0; }
+.side-switch { width: 18px; height: 18px; padding: 0; background: none; border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, var(--vscode-foreground))); border-radius: 2px; cursor: pointer; }
+.side-switch::before { box-sizing: border-box; display: block; width: 100%; height: 100%; border: 0 solid var(--vscode-foreground); content: ""; opacity: .5; }
+.side-switch.left::before { border-left-width: 4px; }
+.side-switch.top::before { border-top-width: 4px; }
+.side-switch.right::before { border-right-width: 4px; }
+.side-switch.bottom::before { border-bottom-width: 4px; }
+.side-switch:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.side-switch:focus-visible { outline-offset: 1px; }
+.side-switch[aria-pressed="true"] { background: var(--vscode-inputOption-activeBackground); border-color: var(--vscode-contrastActiveBorder, var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder))); }
+.side-switch[aria-pressed="true"]::before { border-color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground)); opacity: 1; }
+.side-switch[aria-pressed="mixed"] { border-style: dashed; }
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .side-switch[aria-pressed="true"] { border-width: 3px; border-style: double; }
 dialog:is(.font, .items) { min-width: 260px; max-width: 90vw; padding: 12px 16px; color: var(--vscode-editorWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, var(--vscode-focusBorder))); }
 dialog:is(.font, .items)::backdrop { background: rgb(0 0 0 / 40%); }
 dialog:is(.font, .items) form { display: flex; flex-direction: column; gap: 6px; }
