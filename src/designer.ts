@@ -152,13 +152,25 @@ export interface FormProperty {
     readonly display?: string | null;
     readonly isDefault: boolean;
     /** A later platform may name one that isn't here. */
-    readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "sides" | "items" | "none" | (string & {});
+    readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "sides" | "picture" | "items" | "none" | (string & {});
     readonly choices: readonly PropertyChoice[];
     readonly isReadOnly: boolean;
     /** The font of a font property, on a platform that edits it: nothing when the controls differ. */
     readonly font?: FormFont | null;
     /** The items of a collection, on a platform that edits them: nothing when the controls differ. */
     readonly items?: DesignerItems | null;
+    /** The files that can be a picture's, whose value is a path; none for a form of no project, where a path can only be typed. */
+    readonly pictureFiles?: PictureFiles | null;
+}
+
+/** Where the picture files of a project are. The designer copies a file from outside the project itself, and takes its copy back when the path is refused. */
+export interface PictureFiles {
+    /** The address of the folder that the path of a picture starts from. */
+    readonly projectFolder: string;
+    /** The address of the folder, in the project's, that a file from outside it is copied to. It may not be there yet. */
+    readonly copyFolder: string;
+    /** The extensions of the files the property takes, without a dot. */
+    readonly extensions: readonly string[];
 }
 
 /** The items of a collection as a table: the columns, each as a property, and a row for each item. */
@@ -402,6 +414,8 @@ export type PageStrings = Readonly<Record<
     | "colorOf"
     | "pickColor"
     | "choicesOf"
+    | "choosePicture"
+    | "removePicture"
     | "fontName"
     | "fontSize"
     | "bold"
@@ -462,6 +476,8 @@ export type FromPage =
         readonly type: "drop"; readonly id: number; readonly container: ControlId | null; readonly page: number | null;
         readonly controls: readonly ControlId[]; readonly className: string | null;
     }
+    // the user chooses a file for a picture, in VS Code's dialog; the version is that of an edit.
+    | { readonly type: "browse"; readonly controls: readonly ControlId[]; readonly property: string; readonly version: number }
     | { readonly type: "handler"; readonly control: ControlId | null; readonly event: string | null }
     | { readonly type: "rename"; readonly id: number; readonly control: ControlId | null; readonly newName: string }
     | { readonly type: "askName"; readonly control: ControlId | null }
@@ -486,6 +502,8 @@ export type ToPage =
     | { readonly type: "notShown"; readonly problem: string }
     | { readonly type: "slots"; readonly id: number; readonly result: DropResult }
     | { readonly type: "problem"; readonly problem: string | null }
+    // why a picture chosen in VS Code's dialog isn't the property's, and the version of the text then.
+    | { readonly type: "pictureRefused"; readonly version: number; readonly problem: string }
     | { readonly type: "properties"; readonly controls: readonly ControlId[]; readonly result: PropertiesResult }
     | { readonly type: "toolbox"; readonly classes: readonly ToolboxClass[] }
     | { readonly type: "events"; readonly control: ControlId | null; readonly result: EventsResult }

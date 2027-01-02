@@ -24,7 +24,7 @@ const strings = JSON.parse(document.getElementById("strings")!.textContent!) as 
 type OpenItems = ItemsSoFar & { readonly controls: readonly ControlId[]; readonly property: string };
 
 /** What changes the form or its code: only a turn sends one. */
-type Change = Extract<FromPage, { readonly type: "edit" | "rename" | "handler" | "askName" }>;
+type Change = Extract<FromPage, { readonly type: "edit" | "rename" | "handler" | "askName" | "browse" }>;
 
 /** An items dialog that sets its items, and hears what came of it. */
 interface FromDialog {
@@ -38,6 +38,8 @@ export interface Turn {
     edit(action: EditAction, dialog?: FromDialog): void;
     rename(control: ControlId | null, newName: string): void;
     openHandler(control: ControlId | null, event: string | null): void;
+    /** Has the editor ask for the file of a picture, in VS Code's dialog, and set it. */
+    browse(controls: readonly ControlId[], property: string): void;
     /** Has the editor ask for a control's new name, in its box. */
     askName(control: ControlId | null): void;
     /** What was being done goes by an old picture now: it is done again, or something else is, on the next one and before the rest. */
@@ -72,7 +74,7 @@ export class Page {
         (control, newName) => this.inTurn(turn => turn.rename(control, newName)), this.folds, (controls, property, was) => {
             const name = controls.length === 1 ? titleOf(this.all.get(keyOf(controls[0]))!) : format(strings.severalControls, controls.length);
             return this.editItems({ controls, property, ...newDialog(format(strings.itemsOf, property, name), was) });
-        });
+        }, (controls, property) => this.inTurn(turn => turn.browse(controls, property)));
     // the items dialog that is open, and what of it a page made again needs.
     private dialog: ItemsDialog | undefined;
     private openItems: OpenItems | undefined;
@@ -425,6 +427,7 @@ export class Page {
             edit: (action, dialog) => this.edit(waiting, action, dialog),
             rename: (control, newName) => this.rename(waiting, control, newName),
             openHandler: (control, event) => send({ type: "handler", control, event }),
+            browse: (controls, property) => send({ type: "browse", controls, property, version: waiting.version }),
             askName: control => send({ type: "askName", control }),
             again: (run = waiting.run) => {
                 this.waits.unshift({ ...waiting, run });
@@ -750,6 +753,12 @@ export class Page {
         this.controlList.focus();
     }
 
+    /** A picture the user chose isn't set: the reason stays until another text has its picture. */
+    pictureRefused(version: number, problem: string): void {
+        this.refused = { version, problem };
+        this.say(problem);
+    }
+
     /** What came of going to a handler. A refusal goes once a later one works. */
     handled(problem: string | null): void {
         if (problem !== null) {
@@ -1055,6 +1064,9 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
             break;
         case "problem":
             page.say(data.problem);
+            break;
+        case "pictureRefused":
+            page.pictureRefused(data.version, data.problem);
             break;
         case "notShown":
             page.notShown(data.problem);

@@ -15,9 +15,11 @@ type Rename = (control: ControlId | null, newName: string) => void;
 
 /** Opens the dialog of a collection's items; resolves when it is closed. */
 type EditItems = (controls: readonly ControlId[], property: string, was: DesignerItems) => Promise<void>;
+/** Has the user choose the file of a picture. */
+type Browse = (controls: readonly ControlId[], property: string) => void;
 
 // the editors the list knows: a value of another, which a later platform names, can't be changed here.
-const Editors: ReadonlySet<string> = new Set(["text", "number", "yesNo", "choice", "color", "font", "sides", "items"]);
+const Editors: ReadonlySet<string> = new Set(["text", "number", "yesNo", "choice", "color", "font", "sides", "picture", "items"]);
 
 /** The name before every other property, in the one list and in its category, as in the VBE and VB6. */
 const nameFirst = (a: FormProperty, b: FormProperty): number => Number(b.name === NameProperty) - Number(a.name === NameProperty);
@@ -47,7 +49,7 @@ export class PropertyList {
     private readonly problem = el("p", { role: "status" });
 
     constructor(private readonly strings: PageStrings, private readonly set: SetProperty, private readonly rename: Rename, private readonly folds: Folds,
-        private readonly editItems: EditItems) {
+        private readonly editItems: EditItems, private readonly browse: Browse) {
         this.rows.addEventListener("focusin", event => this.describe(event.target));
         this.rows.addEventListener("click", event => this.describe(event.target));
         this.rows.addEventListener("input", event => (this.typing = event.target as HTMLElement));
@@ -193,7 +195,7 @@ export class PropertyList {
     }
 
     // rows of one kind are made of the same elements, and differ only in what these say.
-    private kindOf(controls: readonly ControlId[], property: FormProperty): "rename" | "read" | "font" | "items" | "sides" | "text" | "select" | "combo" {
+    private kindOf(controls: readonly ControlId[], property: FormProperty): "rename" | "read" | "font" | "items" | "sides" | "picture" | "text" | "select" | "combo" {
         if (this.canCode && controls.length <= 1 && property.name === NameProperty) {
             return "rename";
         }
@@ -205,8 +207,8 @@ export class PropertyList {
         if (editor === "items") {
             return property.items && canShowTable(property.items) ? "items" : "read";
         }
-        if (editor === "font" || editor === "sides") {
-            return editor as "font" | "sides";
+        if (editor === "font" || editor === "sides" || editor === "picture") {
+            return editor as "font" | "sides" | "picture";
         }
         return choices.length === 0 ? "text" : editor === "choice" || editor === "yesNo" ? "select" : "combo";
     }
@@ -257,9 +259,11 @@ export class PropertyList {
             };
         }
 
-        const resetLabel = format(this.strings.reset, name);
-        const reset = el("button", { type: "button", class: "reset", "aria-label": resetLabel, title: resetLabel }, "↺");
-        reset.addEventListener("click", () => this.set(controls, name, null));
+        // a picture has no default to go back to: it is there or not, and an empty path takes it away.
+        const isPicture = kind === "picture";
+        const resetLabel = format(isPicture ? this.strings.removePicture : this.strings.reset, name);
+        const reset = el("button", { type: "button", class: "reset", "aria-label": resetLabel, title: resetLabel }, isPicture ? "✕" : "↺");
+        reset.addEventListener("click", () => this.set(controls, name, isPicture ? "" : null));
         const showReset = (property: FormProperty): void => {
             if (property.isDefault) {
                 reset.remove();
@@ -323,6 +327,40 @@ export class PropertyList {
                 update: property => {
                     mark(property);
                     switches.show(property);
+                    showReset(property);
+                },
+            };
+        }
+
+        if (kind === "picture") {
+            const field = this.field("text", name, value => this.set(controls, name, value));
+            setAttributes(field.input, { "aria-label": name, "aria-describedby": "property-description" });
+            const label = format(this.strings.choosePicture, name);
+            const more = el("button", { type: "button", class: "more", "aria-label": label, "aria-describedby": "property-description", title: label }, "…");
+            more.addEventListener("click", () => this.browse(controls, name));
+            element.append(field.element);
+            // in a path, the key is the text's; a picture the form holds itself has no text.
+            element.addEventListener("keydown", event => {
+                const { target } = event;
+                if (event.key === "Delete" && element.contains(reset) && !(target instanceof HTMLInputElement && target.value !== "")) {
+                    event.preventDefault();
+                    this.set(controls, name, "");
+                }
+            });
+            return {
+                element,
+                update: property => {
+                    mark(property);
+                    // what the platform says of a picture the form holds is no path to type in.
+                    field.show({ ...property, display: null });
+                    if (property.value !== null) {
+                        setAttributes(field.input, { placeholder: property.display ?? undefined });
+                    }
+                    if (!property.pictureFiles) {
+                        more.remove();
+                    } else if (!element.contains(more)) {
+                        field.element.after(more);
+                    }
                     showReset(property);
                 },
             };
