@@ -753,6 +753,13 @@ export class Page {
         this.controlList.focus();
     }
 
+    /** The user is back: the editor shows the form again, unless they are dragging or typing. */
+    lookAgain(): void {
+        if (!this.editing.isBusy && !this.properties.isTyping) {
+            this.post({ type: "look" });
+        }
+    }
+
     /** A picture the user chose isn't set: the reason stays until another text has its picture. */
     pictureRefused(version: number, problem: string): void {
         this.refused = { version, problem };
@@ -1050,6 +1057,9 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
         case "toolbox":
             page.editing.showToolbox(data.classes);
             break;
+        case "windowBack":
+            page.lookAgain();
+            break;
         case "shown":
             page.shown(data.version, data.panelsFrom ?? 0, data.result);
             break;
@@ -1107,6 +1117,9 @@ window.addEventListener("resize", () => {
         page.post({ type: "scale", scale });
     }
 });
-window.addEventListener("focus", () => page.takeUp());
+window.addEventListener("focus", () => {
+    page.takeUp();
+    page.lookAgain();
+});
 page.post({ type: "ready", scale });
 page.reopen();
