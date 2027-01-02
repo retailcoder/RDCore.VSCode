@@ -31,6 +31,7 @@ import {
     EventsMethod,
     LayoutVersion,
     NameProperty,
+    OwnVersion,
     PreviewVersion,
     PropertiesMethod,
     ShowMethod,
@@ -78,7 +79,13 @@ export interface DesignerPlatform {
     log(message: string): void;
 }
 
-export function registerDesigner(context: vscode.ExtensionContext, platform: DesignerPlatform): void {
+// the platform, told the designer's version with each request. This is the only place that says it, so that no request can leave it out.
+function saysVersion(platform: DesignerPlatform): DesignerPlatform {
+    return { ...platform, request: (method, params) => platform.request(method, { ...(params as object), designerVersion: OwnVersion }) };
+}
+
+export function registerDesigner(context: vscode.ExtensionContext, server: DesignerPlatform): void {
+    const platform = saysVersion(server);
     const forms = new FormFiles();
     const designers = new Set<Designer>();
     const renamed = new RenamedForms();
@@ -676,7 +683,7 @@ class Designer {
         return this.platform.request<T>(method, this.names.asked(params));
     }
 
-    private requestOfText<T>(method: string, params: AboutControls & { readonly scale?: number; readonly designerVersion?: number }): Promise<T> {
+    private requestOfText<T>(method: string, params: AboutControls & { readonly scale?: number }): Promise<T> {
         return this.request<T>(method, { uri: this.document.uri.toString(), text: this.document.getText(), ...params } as AboutControls);
     }
 
@@ -736,7 +743,7 @@ class Designer {
         this.post({ type: "folded", groups: this.folded });
         if (canEdit) {
             this.act(async () => {
-                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, { designerVersion: LayoutVersion });
+                const { classes } = await this.platform.request<ToolboxResult>(ToolboxMethod, {});
                 this.post({ type: "toolbox", classes });
             });
         }
@@ -766,7 +773,7 @@ class Designer {
         let result: DropResult;
         try {
             result = this.names.slots(await this.requestOfText<DropResult>(DropMethod, {
-                designerVersion: LayoutVersion, container, page, controls, className, scale: this.scale, pages: this.pages,
+                container, page, controls, className, scale: this.scale, pages: this.pages,
             } as AboutControls));
         } catch (error) {
             this.platform.log(`The form designer couldn't ask where controls go: ${(error as Error).message}`);
@@ -936,7 +943,7 @@ class Designer {
     private async draw(): Promise<void> {
         const { version } = this;
         const { state } = this.names;
-        const result = await this.requestOfText<ShowResult>(ShowMethod, { designerVersion: LayoutVersion, scale: this.scale, pages: this.pages });
+        const result = await this.requestOfText<ShowResult>(ShowMethod, { scale: this.scale, pages: this.pages });
         // a control has another name since: the picture of the text that has it follows.
         if (this.names.state !== state) {
             return;

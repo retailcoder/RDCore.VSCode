@@ -440,13 +440,7 @@ export class Page {
         this.isGoingOn = true;
         while (this.isWaiting && this.isReady(this.waits[0])) {
             const next = this.waits.shift()!;
-            // an action that fails is said, and what waits behind it is still done.
-            try {
-                next.run(this.turnOf(next));
-            } catch (error) {
-                console.error(error);
-                this.say(format(this.strings.actionFailed, (error as Error).message));
-            }
+            this.attempt(() => next.run(this.turnOf(next)));
         }
         this.isGoingOn = false;
         // what the page shows already isn't said to wait.
@@ -457,6 +451,17 @@ export class Page {
         if (this.isLeaving && !this.isWaiting && !this.editing.dropping.isHeld) {
             this.isLeaving = false;
             this.post({ type: "committed" });
+        }
+    }
+
+    /** Does something the user asked for. What fails is said, with the boxes where the controls still are, and what comes after it is done. */
+    attempt(run: () => void): void {
+        try {
+            run();
+        } catch (error) {
+            console.error(error);
+            this.say(format(this.strings.actionFailed, (error as Error).message));
+            this.redraw();
         }
     }
 
@@ -605,9 +610,18 @@ export class Page {
         this.goOn();
     }
 
-    private edit({ choices, byPicture, version }: Waiting, action: EditAction, dialog?: FromDialog): void {
+    // sends a change that the editor answers (edited). It is sent before the page holds its picture for the answer: where it can't be sent, none comes.
+    private ask(choices: number, change: { readonly type: "edit" | "rename"; readonly id: number } & Change): void {
+        editor.postMessage(change);
+        this.lastEdit = change.id;
+        this.asked.set(change.id, choices);
         this.hold();
         this.toSelect = undefined;
+    }
+
+    private edit({ choices, byPicture, version }: Waiting, action: EditAction, dialog?: FromDialog): void {
+        // the text its places are of, or the one that has the numbers of the panels it names.
+        this.ask(choices, { type: "edit", id: this.lastEdit + 1, action, version: byPicture ? this.shownVersion : version, was: dialog?.was });
         if (action.kind === "place") {
             this.controls = withMoves(this.controls, action.moves);
             this.all = byKey(this.controls);
@@ -619,13 +633,9 @@ export class Page {
         if (action.kind === "delete") {
             this.removed = [...this.removed, ...action.controls.map(keyOf)];
         }
-        this.asked.set(++this.lastEdit, choices);
         if (dialog) {
             this.waiters.set(this.lastEdit, dialog.answered);
         }
-        // the text its places are of, or the one that has the numbers of the panels it names.
-        const change: Change = { type: "edit", id: this.lastEdit, action, version: byPicture ? this.shownVersion : version, was: dialog?.was };
-        editor.postMessage(change);
     }
 
     // a rename is answered as an edit: what is shown waits for it.
@@ -635,11 +645,7 @@ export class Page {
             this.edit(waiting, { kind: "set", controls: [control!], property: NameProperty, value: newName });
             return;
         }
-        this.hold();
-        this.toSelect = undefined;
-        this.asked.set(++this.lastEdit, waiting.choices);
-        const change: Change = { type: "rename", id: this.lastEdit, control, newName };
-        editor.postMessage(change);
+        this.ask(waiting.choices, { type: "rename", id: this.lastEdit + 1, control, newName });
         // VS Code opens another page for a form under its new name: what is typed here until then would be lost.
         if (control === null) {
             this.formRename = this.lastEdit;

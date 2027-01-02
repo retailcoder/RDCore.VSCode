@@ -350,7 +350,8 @@ export class Editing {
     }
 
     private land(press: Press, drag: Drag): void {
-        drag.drop(distance(press, press.last), press.last);
+        // one that fails ends all the same: the picture it holds is let go.
+        this.page.attempt(() => drag.drop(distance(press, press.last), press.last));
         this.finish(drag);
     }
 
@@ -360,7 +361,7 @@ export class Editing {
             return;
         }
 
-        this.follow(press, event);
+        this.page.attempt(() => this.follow(press, event));
         const { drag } = this;
         this.press = this.drag = this.pressedOn = undefined;
         press.isUp = true;

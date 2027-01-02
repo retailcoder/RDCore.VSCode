@@ -368,6 +368,7 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
     document.body.append(strings);
 
     const posted = [];
+    let broken;
     // who watches the size of what: nothing has one here, so a test says what changed.
     const watched = [];
     class ResizeObserver {
@@ -388,6 +389,10 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
         document, window, navigator, Option, ResizeObserver, HTMLInputElement: Input, setTimeout: run => setImmediate(run),
         // a copy of each message, made in this realm, as a message is one.
         acquireVsCodeApi: () => ({ postMessage(message) {
+                if (message.type === broken) {
+                    broken = undefined;
+                    throw new Error("boom");
+                }
                 const copy = JSON.parse(JSON.stringify(message));
                 posted.push(copy);
                 onPost?.(copy);
@@ -430,6 +435,8 @@ export function loadPage({ state, onPost, width = 1200, focused = true } = {}) {
     };
     return {
         document, posted, one, all, press, release,
+        /** The next message of a type can't be sent. */
+        breakPost: type => void (broken = type),
         /** What the page put on the clipboard. */
         copied,
         /** A paste at the focus, of a plain text: what the page leaves to the browser goes into the field. */

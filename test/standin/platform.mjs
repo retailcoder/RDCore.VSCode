@@ -6,6 +6,9 @@ import { picture } from "./picture.mjs";
 const Panels = ["StackPanel", "WrapPanel", "DockPanel", "GridPanel"];
 const Stacking = ["StackPanel", "WrapPanel"];
 const Sides = ["Top", "Bottom", "Left", "Right"];
+const AnchorSides = ["Left", "Top", "Right", "Bottom"];
+// the versions of a designer from which the platform says some things: the editors of sides and of items, and the panels.
+const [Format, Layout] = [4, 5];
 const Icon = "M2 3h12v10H2zM3 4v8h10V4z";
 const Classes = [
     ["CommandButton", "Standard", 96, 32], ["Label", "Standard", 72, 16], ["TextBox", "Standard", 120, 24], ["CheckBox", "Standard", 96, 24], ["ListBox", "Standard", 96, 72],
@@ -144,7 +147,7 @@ export function layOut(form) {
                         : side === "Bottom" ? { ...room, height: room.height - height } : { ...room, width: room.width - width };
                     continue;
                 }
-                const cell = place.cells.length ? Math.min(place.cells.length - 1, number(one, "Row") * place.columns + number(one, "Column")) : null;
+                const cell = place.cells.length ? Math.min(place.cells.length - 1, number(one, "GridRow") * place.columns + number(one, "GridColumn")) : null;
                 const corner = cell === null ? area : place.cells[cell];
                 child(one, { left: corner.left + number(one, "Left"), top: corner.top + number(one, "Top"), width, height }, { cell });
             }
@@ -229,11 +232,11 @@ function drop(nodes, container, rest, slot, boxes, at) {
     const before = [...container.children];
     for (const [index, node] of nodes.entries()) {
         const { attributes } = node;
-        for (const name of ["Left", "Top", "Dock", "Row", "Column"]) {
+        for (const name of ["Left", "Top", "Dock", "GridRow", "GridColumn"]) {
             delete attributes[name];
         }
         if (slot.isFree) {
-            Object.assign(attributes, slot.row === undefined ? {} : { Row: String(slot.row), Column: String(slot.column) },
+            Object.assign(attributes, slot.row === undefined ? {} : { GridRow: String(slot.row), GridColumn: String(slot.column) },
                 { Left: String(at.left + boxes[index].left - corner.left - slot.origin.left), Top: String(at.top + boxes[index].top - corner.top - slot.origin.top) });
         } else if (slot.side) {
             attributes.Dock = slot.side;
@@ -368,7 +371,9 @@ function answerEdit({ text, action }) {
                 return edited(text, form, [], `${action.value} is taken.`);
             }
             for (const { attributes } of nodes) {
-                if (action.value === null || action.value === "") {
+                if (action.items) {
+                    attributes.Items = action.items.map(({ values }) => (values.Text ?? "").replace(/[<>&"|]/g, "")).join("|");
+                } else if (action.value === null || action.value === "") {
                     delete attributes[action.property];
                 } else {
                     attributes[action.property] = action.value.replace(/[<>&"]/g, "");
@@ -381,18 +386,44 @@ function answerEdit({ text, action }) {
     }
 }
 
-function answerProperties({ text, controls }) {
+/** A property as a designer of a version hears of it, as the platform says it: one that doesn't know the sides has a text, and one that doesn't know the items can't change them. */
+export function knownTo(version, property) {
+    if (version >= Format || !["sides", "items"].includes(property.editor)) {
+        return property;
+    }
+    return property.editor === "sides" ? { ...property, editor: "text", choices: [] } : { ...property, editor: "none", isReadOnly: true, items: null };
+}
+
+/** A list's items as a table of their texts, numbered by their place in the document. */
+function itemsOf(texts) {
+    const column = { name: "Text", category: "", description: "", value: "", isDefault: true, editor: "text", choices: [], isReadOnly: false };
+    return { columns: [column], rows: texts.map((Text, from) => ({ from, level: 0, values: { Text } })), maxLevel: 0, note: null };
+}
+
+function answerProperties({ text, controls, designerVersion = 0 }) {
     const form = parse(text);
     const nodes = controls.length ? controls.map(id => find(form, id)) : [form];
     const names = node => ["Name", ...(Panels.includes(node.cls) ? ["Padding"] : ["Caption"]), "Width", "Height",
         ...(Stacking.includes(node.cls) ? ["Orientation", "Spacing"] : []), ...(node.cls === "GridPanel" ? ["RowHeights", "ColumnWidths"] : []),
-        ...(node.parent?.cls === "DockPanel" ? ["Dock"] : []), ...(node.parent?.cls === "GridPanel" ? ["Row", "Column"] : []),
-        ...(node.parent && !layOut(form).get(node).isPlaced ? ["Left", "Top"] : [])];
+        ...(node.parent?.cls === "DockPanel" ? ["Dock"] : []), ...(node.parent?.cls === "GridPanel" ? ["GridRow", "GridColumn"] : []),
+        ...(node.parent && !layOut(form).get(node).isPlaced ? ["Left", "Top", "Anchor"] : []), ...(node.cls === "ListBox" ? ["Items"] : [])];
     const choices = { Orientation: ["Vertical", "Horizontal"], Dock: ["None", ...Sides] };
     const shared = names(nodes[0]).filter(name => nodes.every(node => names(node).includes(name)) && (nodes.length === 1 || name !== "Name"));
     return {
         properties: shared.map(name => {
             const value = nodes[0].attributes[name] ?? "";
+            const shown = { name, category: "Layout", description: `${name}, as the stand-in has it.`, isDefault: value === "", choices: [], isReadOnly: false };
+            const isSame = nodes.every(node => (node.attributes[name] ?? "") === value);
+            if (name === "Anchor") {
+                const sides = AnchorSides.map(side => ({ value: side, label: side }));
+                return knownTo(designerVersion, { ...shown, value: isSame ? value || "Left, Top" : null, editor: "sides", choices: sides });
+            }
+            if (name === "Items") {
+                const texts = value.split("|").filter(Boolean);
+                return knownTo(designerVersion, {
+                    ...shown, value: isSame ? "" : null, editor: "items", display: isSame ? `${texts.length} items` : null, isReadOnly: !isSame, items: isSame ? itemsOf(texts) : null,
+                });
+            }
             return {
                 name, category: ["Name", "Caption"].includes(name) ? "Appearance" : "Layout", description: `${name}, as the stand-in has it.`,
                 value: nodes.every(node => (node.attributes[name] ?? "") === value) ? value : null, isDefault: value === "", editor: choices[name] ? "choice" : "text",
@@ -403,7 +434,20 @@ function answerProperties({ text, controls }) {
     };
 }
 
-function answerShow({ text, scale = 1 }) {
+// what an older designer doesn't know it shows by its container: the controls of a panel without a name are its parent's.
+function withoutUnnamedPanels(controls) {
+    const key = id => JSON.stringify(id);
+    const panels = new Map(controls.filter(({ control }) => control?.panel != null).map(panel => [key(panel.control), panel]));
+    return controls.filter(({ control }) => control?.panel == null).map(control => {
+        let { parent, page } = control;
+        while (parent && panels.has(key(parent))) {
+            ({ parent, page } = panels.get(key(parent)));
+        }
+        return { ...control, parent, page };
+    });
+}
+
+function answerShow({ text, scale = 1, designerVersion = 0 }) {
     const form = parse(text);
     if (!form) {
         return { picture: null, controls: [], errors: [], problem: "The stand-in can't read this form." };
@@ -413,16 +457,14 @@ function answerShow({ text, scale = 1 }) {
         const lines = text.slice(0, offset).split("\n");
         return { line: lines.length - 1, character: lines.at(-1).length };
     };
-    return {
-        picture: picture(form, places, scale), errors: [], problem: null,
-        controls: all(form).map(node => ({ ...controlOf(form, places, node), range: { start: at(node.start), end: at(node.end) } })),
-    };
+    const controls = all(form).map(node => ({ ...controlOf(form, places, node), range: { start: at(node.start), end: at(node.end) } }));
+    return { picture: picture(form, places, scale), errors: [], problem: null, controls: designerVersion < Layout ? withoutUnnamedPanels(controls) : controls };
 }
 
 const none = "The stand-in has no code.";
 const answers = {
     show: answerShow, drop: answerDrop, edit: answerEdit, properties: answerProperties,
-    toolbox: () => ({ classes: Classes }),
+    toolbox: ({ designerVersion = 0 }) => ({ classes: Classes.filter(({ className }) => designerVersion >= Layout || !Panels.includes(className)) }),
     events: () => ({ events: [], problem: none }),
     handler: () => ({ uri: null, position: null, edit: null, problem: none }),
     rename: () => ({ edit: null, select: null, problem: none }),

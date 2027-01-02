@@ -130,6 +130,7 @@ RDCore v0.8.0-alpha or later adds an icon for each control in the toolbox, and w
 - **Panels:** drag the border of the toolbox or of the properties to resize it, or move it with the arrow keys, Home and End. A narrow toolbox shows its icons only, and so do the tabs of the properties when their names don't fit. On a narrow editor, the panels shrink before the drawing does.
 - **Properties:** the **By category** tab has them in groups, and the **A to Z** tab in one list. The name is shown as **(Name)**, and comes first, as in the VBE and VB6.
 - **Colors:** the arrow of a color property, a click in it or Alt+Down lists the system colors, and typing filters them. You can also type a color, such as `#336699`, or click the square before the value to pick one. The square of a system color is empty, with a line across.
+- **Anchor:** with a platform that gives the designer its sides, a button for each side of the container, and the control holds on to the sides that are turned on. With several controls that hold on to different sides, turning one on makes it the only side of all of them.
 - **Grid:** **Show grid** draws a dot at each point of the form, and of its containers, where controls snap; **Snap to grid** is what makes moves and sizes snap. Both are toggle buttons on the bar, and stay as you have left them.
 - **Groups:** the groups of the toolbox and of the properties fold. The folded groups, the widths of the panels and the tab stay as you left them.
 - **Adding:** drag a tool from the toolbox onto the form, or click the tool and draw the control on the form. A double-click on the tool, or Enter, adds the control at once. A control dropped on a frame or a page goes in it.
@@ -153,7 +154,7 @@ Turn **Snap to grid** off to move and resize without snapping to the grid. With 
 
 A `StackPanel`, a `WrapPanel`, a `DockPanel` and a `GridPanel` place the controls in them. With a platform that describes its panels to the designer, you drag controls into them, out of them and within them:
 
-- **While you drag:** the container under the pointer is outlined, with the place the control lands in, and you see where the other controls go to make room: they move there, or dashed outlines show their new places. In a very full panel, only the place is shown.
+- **While you drag:** the container under the pointer is outlined, with the place the control lands in, and the other controls slide aside to make room for it. A `StackPanel` or a `WrapPanel` that the control leaves closes up; a `DockPanel` does once you let go. In a very full panel, only the place is shown.
 - **Letting go** puts the control there, even when the platform hasn't said yet where it goes. Esc puts everything back.
 - **New controls:** drag a tool into a panel, or click the tool and then the panel, and the control goes in it. Draw the control over a panel, and it goes on top, in what holds the panel, where and as large as you drew it. Drag it to put it in the panel.
 - **Free places:** in a cell of a `GridPanel` and in the middle of a `DockPanel`, the control goes where you drop it, along the grid.

@@ -7,6 +7,7 @@ import { byName, el, format, setAttributes } from "./dom";
 import type { Folds } from "./folds";
 import { askFont } from "./fontDialog";
 import { Kept, keep, say } from "./keep";
+import { sides } from "./sides";
 import { picker, showColor, swatch } from "./swatch";
 
 type SetProperty = (controls: readonly ControlId[], property: string, value: string | null, font?: FormFont) => void;
@@ -16,7 +17,7 @@ type Rename = (control: ControlId | null, newName: string) => void;
 type EditItems = (controls: readonly ControlId[], property: string, was: DesignerItems) => Promise<void>;
 
 // the editors the list knows: a value of another, which a later platform names, can't be changed here.
-const Editors: ReadonlySet<string> = new Set(["text", "number", "yesNo", "choice", "color", "font", "items"]);
+const Editors: ReadonlySet<string> = new Set(["text", "number", "yesNo", "choice", "color", "font", "sides", "items"]);
 
 /** The name before every other property, in the one list and in its category, as in the VBE and VB6. */
 const nameFirst = (a: FormProperty, b: FormProperty): number => Number(b.name === NameProperty) - Number(a.name === NameProperty);
@@ -116,7 +117,7 @@ export class PropertyList {
     }
 
     private fieldOf(row: HTMLElement): HTMLElement {
-        return row.querySelector<HTMLElement>("input[type=\"text\"], select, button.more") ?? row;
+        return row.querySelector<HTMLElement>("input[type=\"text\"], select, button.more, button.side-switch") ?? row;
     }
 
     /** Whether the user has typed in a field what isn't sent yet. */
@@ -192,7 +193,7 @@ export class PropertyList {
     }
 
     // rows of one kind are made of the same elements, and differ only in what these say.
-    private kindOf(controls: readonly ControlId[], property: FormProperty): "rename" | "read" | "font" | "items" | "text" | "select" | "combo" {
+    private kindOf(controls: readonly ControlId[], property: FormProperty): "rename" | "read" | "font" | "items" | "sides" | "text" | "select" | "combo" {
         if (this.canCode && controls.length <= 1 && property.name === NameProperty) {
             return "rename";
         }
@@ -204,7 +205,10 @@ export class PropertyList {
         if (editor === "items") {
             return property.items && canShowTable(property.items) ? "items" : "read";
         }
-        return editor === "font" ? "font" : choices.length === 0 ? "text" : editor === "choice" || editor === "yesNo" ? "select" : "combo";
+        if (editor === "font" || editor === "sides") {
+            return editor as "font" | "sides";
+        }
+        return choices.length === 0 ? "text" : editor === "choice" || editor === "yesNo" ? "select" : "combo";
     }
 
     private row(controls: readonly ControlId[], first: FormProperty, kind: ReturnType<PropertyList["kindOf"]>): Row {
@@ -306,6 +310,19 @@ export class PropertyList {
                     mark(property);
                     showValue(property);
                     items = property.items!;
+                    showReset(property);
+                },
+            };
+        }
+
+        if (kind === "sides") {
+            const switches = sides(name, value => this.set(controls, name, value));
+            element.append(switches.element);
+            return {
+                element,
+                update: property => {
+                    mark(property);
+                    switches.show(property);
                     showReset(property);
                 },
             };

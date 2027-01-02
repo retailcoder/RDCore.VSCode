@@ -1,7 +1,7 @@
 // A drag into the containers of a form, on a platform that has panels: draws what drops.ts decides, asks the platform, and sends the action. The boxes
 // that are dragged carry their part of the picture; where they land and where the others go are outlines over it.
-import { type Bounds, type DropResult, type Move, type FormControl, type ToolboxClass, isPanelId, keyOf, titleOf } from "../designer";
-import { type Container, type Drag, type Plan, containerKey, piecesOf, planAt, releaseAt, takeable, toAsk, toAskFirst, visiblePart } from "./drops";
+import { type Bounds, type DropResult, type Move, type FormControl, type Picture, type ToolboxClass, isPanelId, keyOf, titleOf } from "../designer";
+import { type Container, type Drag, type Left, type Plan, containerKey, leftBy, piecesOf, planAt, releaseAt, takeable, toAsk, toAskFirst, visiblePart } from "./drops";
 import { el } from "./dom";
 import { type Point } from "./layout";
 import { placeText, setBox } from "./editing";
@@ -41,7 +41,9 @@ export class Dropping {
     private readonly landings: HTMLElement[] = [];
     // what is drawn beside the dragged boxes: while the mouse stays in a slot, nothing of it is touched.
     private plan: Plan | undefined;
-    // the panels that made room, by container, for as long as the drag lasts.
+    // the panels the dragged controls leave, which close up.
+    private left: readonly Left[] = [];
+    // the panels that made room or closed up, by container, for as long as the drag lasts.
     private readonly rooms = new Map<string, Room>();
     // without a backdrop, one outline for each of the others, by its control.
     private readonly others = new Map<string, HTMLElement>();
@@ -70,9 +72,8 @@ export class Dropping {
         const dragged = takeable(controls, page.controls, page.all);
         if (dragged.length > 0) {
             this.begin(turn, { dragged, starts: dragged.map(({ bounds }) => bounds), lead: Math.max(0, dragged.findIndex(({ control }) => keyOf(control) === leadKey)), from });
-            const first = this.drag && toAskFirst(this.drag);
-            if (first) {
-                this.ask(first);
+            if (this.drag) {
+                toAskFirst(this.drag).forEach(container => this.ask(container));
             }
         }
     }
@@ -124,10 +125,12 @@ export class Dropping {
         this.questions.delete(id);
         this.answers.set(key, result);
         if (this.spot) {
+            // the answer may be about a panel the controls left: all is drawn again.
+            this.plan = undefined;
             this.draw();
         }
         if (this.held) {
-            this.letGo();
+            this.page.attempt(() => this.letGo());
         }
     }
 
@@ -152,12 +155,16 @@ export class Dropping {
             this.into.hidden = this.cell.hidden = true;
             this.carry(release.landing);
             // the others can be pressed where they made room, as that is where they are seen.
-            const { container, moves } = this.plan!;
-            if (container && this.rooms.get(containerKey(container))?.state === "open") {
-                page.place([...drag.dragged.map(({ control }, index) => ({ control, ...release.landing[index] })), ...moves]);
-            }
+            const others = [this.plan!, ...this.left].flatMap(({ container, moves }) => (container && this.rooms.get(containerKey(container))?.state === "open" ? moves : []));
+            page.place([...drag.dragged.map(({ control }, index) => ({ control, ...release.landing[index] })), ...others]);
             this.hush();
-            this.turn!.edit(release.action);
+            try {
+                this.turn!.edit(release.action);
+            } catch (error) {
+                // nothing was sent: all goes back.
+                this.cancel();
+                throw error;
+            }
         } else {
             this.clear();
         }
@@ -217,6 +224,7 @@ export class Dropping {
         });
         this.carried = undefined;
         this.plan = undefined;
+        this.left = [];
         // once the picture has the drop, the controls are in it where they made room; given up, they go back.
         this.rooms.forEach(room => (wasDropped ? room.element.remove() : void room.leave()));
         this.rooms.clear();
@@ -248,7 +256,7 @@ export class Dropping {
         if (!was || was.into !== plan.into || (before !== landing && before.length + landing.length > 0)) {
             this.showLandings(landing, plan.at !== undefined);
         }
-        if (!was || was.into !== plan.into || was.moves !== plan.moves || was.backdrop !== plan.backdrop) {
+        if (!was || was.into !== plan.into || was.isRefused !== plan.isRefused || was.moves !== plan.moves || was.backdrop !== plan.backdrop) {
             this.makeRoom(plan);
         }
         const text = plan.problem ?? (plan.at && placeText(plan.at.x, plan.at.y));
@@ -302,25 +310,36 @@ export class Dropping {
         }
     }
 
-    // the panel under the mouse makes room, and the others are as they were.
-    private makeRoom({ container, backdrop, moves }: Plan): void {
-        const key = container && backdrop && containerKey(container);
-        let room = key ? this.rooms.get(key) : undefined;
-        if (container && backdrop && key && !room) {
-            const { page } = this;
-            const made: Room = new Room(page.image, page.grid, visiblePart(container), backdrop, piecesOf(this.drag!, container as FormControl), () => {
-                if (this.rooms.get(key) === made && this.plan) {
-                    this.makeRoom(this.plan);
-                }
-            });
-            room = made;
-            this.rooms.set(key, room);
-            page.surface.append(room.element);
+    // the panel under the mouse makes room, those the controls left close up, and the others are as they were.
+    private makeRoom(plan: Plan): void {
+        const { container, backdrop, moves } = plan;
+        const room = container && backdrop && this.roomOf(container as FormControl, backdrop);
+        this.left = leftBy(this.drag!, this.answers, plan);
+        const going = new Map(this.left.map(left => [this.roomOf(left.container, left.backdrop), left.moves]));
+        if (room) {
+            going.set(room, moves);
         }
         for (const one of this.rooms.values()) {
-            one.make(one === room ? moves : undefined);
+            one.make(going.get(one));
         }
         this.showOthers(room && room.state !== "failed" ? [] : moves);
+    }
+
+    private roomOf(container: FormControl, backdrop: Picture): Room {
+        const key = containerKey(container);
+        const room = this.rooms.get(key);
+        if (room) {
+            return room;
+        }
+        const { page } = this;
+        const made: Room = new Room(page.image, page.grid, visiblePart(container), backdrop, piecesOf(this.drag!, container), () => {
+            if (this.rooms.get(key) === made && this.plan) {
+                this.makeRoom(this.plan);
+            }
+        });
+        this.rooms.set(key, made);
+        page.surface.append(made.element);
+        return made;
     }
 
     private showLandings(places: readonly Bounds[], isFree: boolean): void {

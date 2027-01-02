@@ -21,6 +21,8 @@ export const EditingVersion = 2;
 export const CodeVersion = 3;
 /** The version on a platform whose designer has panels: controls are dragged into them, and a panel may have no name. */
 export const LayoutVersion = 5;
+/** The version this designer is made for, which every request says: the platform leaves out of its answers what an older designer doesn't know. */
+export const OwnVersion = LayoutVersion;
 
 /** A control of a form: its name, and its index in a control array. The form itself is null. */
 export interface ControlId {
@@ -150,7 +152,7 @@ export interface FormProperty {
     readonly display?: string | null;
     readonly isDefault: boolean;
     /** A later platform may name one that isn't here. */
-    readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "items" | "none" | (string & {});
+    readonly editor: "text" | "number" | "yesNo" | "choice" | "color" | "font" | "sides" | "items" | "none" | (string & {});
     readonly choices: readonly PropertyChoice[];
     readonly isReadOnly: boolean;
     /** The font of a font property, on a platform that edits it: nothing when the controls differ. */
