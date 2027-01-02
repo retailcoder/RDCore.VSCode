@@ -5,13 +5,16 @@ import {
     LanguageClient,
     LanguageClientOptions,
     Location as LspLocation,
+    MessageType,
     Position as LspPosition,
     Range as LspRange,
     ServerOptions,
+    ShowMessageRequest,
+    type ShowMessageRequestParams,
     State,
     StreamInfo,
 } from "vscode-languageclient/node";
-import { designerVersion } from "./designer";
+import { RenameMethod, designerVersion } from "./designer";
 import { type DesignerPlatform, registerDesigner } from "./designerEditor";
 import { type EditedFiles, applyThenSave } from "./edits";
 import {
@@ -28,6 +31,7 @@ import {
     projectWorkspaceFolder,
     servedDocuments,
 } from "./launch";
+import { Questions } from "./questions";
 import {
     type ContributedSetting,
     type ListSettingValueParams,
@@ -67,15 +71,26 @@ function setDesigner(state: typeof designer): void {
     }
 }
 
+const questions = new Questions();
+
+function showQuestion({ type, message, actions = [] }: ShowMessageRequestParams) {
+    const show = type === MessageType.Error ? vscode.window.showErrorMessage
+        : type === MessageType.Warning ? vscode.window.showWarningMessage
+        : vscode.window.showInformationMessage;
+    return questions.ask(modal => show(message, { modal }, ...actions));
+}
+
 const designerPlatform: DesignerPlatform = {
     version: () => designer,
     request: async (method, params) => {
         if (!client) {
             throw new Error(vscode.l10n.t("The language server isn't running."));
         }
-        return client.sendRequest(method, params);
+        // the designer does nothing else until a rename is answered, and the server may ask the user about it first.
+        return method === RenameMethod ? questions.during(() => client!.sendRequest(method, params)) : client.sendRequest(method, params);
     },
-    applyEdit: async edit => vscode.workspace.applyEdit(await client!.protocol2CodeConverter.asWorkspaceEdit(edit)),
+    applyEdit: async (edit, refactoring) =>
+        vscode.workspace.applyEdit(await client!.protocol2CodeConverter.asWorkspaceEdit(edit), { isRefactoring: refactoring }),
     uriOf,
     onDidChange: designerChanged.event,
     log: message => output.appendLine(message),
@@ -265,10 +280,11 @@ async function start(): Promise<void> {
         return;
     }
 
-    const workspace = project.path;
+    // the one value the platform is told the project folder as: --workspace is its text, and the client sends it as rootUri and workspace folder.
+    const folder = vscode.Uri.file(project.path);
     // checked here, so a platform root that can't be used is said once, plainly, instead of as a failed start.
     try {
-        prepareLanguageServer(root, workspace);
+        prepareLanguageServer(root, folder.toString());
     } catch (error) {
         if (error instanceof PlatformRootError) {
             void tellToOpenSettings(`RDCore: ${error.message}`);
@@ -277,12 +293,12 @@ async function start(): Promise<void> {
         throw error;
     }
 
-    const serverOptions: ServerOptions = () => startServer(root, workspace);
+    const serverOptions: ServerOptions = () => startServer(root, folder);
     const clientOptions: LanguageClientOptions = {
         documentSelector: servedDocuments(),
         outputChannel: output,
         // the initialize request's rootUri and only workspace folder: the project folder, as --workspace says it.
-        workspaceFolder: { uri: vscode.Uri.file(project.path), name: project.name, index: project.index },
+        workspaceFolder: { uri: folder, name: project.name, index: project.index },
         // a change of the section is said to the server, which then asks for it (workspace/configuration).
         synchronize: { configurationSection: SettingsSection },
         middleware: {
@@ -303,6 +319,7 @@ async function start(): Promise<void> {
     };
 
     client = new LanguageClient(ClientId, ClientName, serverOptions, clientOptions);
+    client.onRequest(ShowMessageRequest.type, showQuestion);
     client.onRequest(ListSettingValueMethod, (change: ListSettingValueParams) => listSettingValue(change));
     client.onDidChangeState(({ newState }) => setDesigner(newState === State.Running ? designerVersion(client?.initializeResult?.capabilities)
         : newState === State.Starting ? "starting" : undefined));
@@ -326,8 +343,8 @@ async function start(): Promise<void> {
 
 // the language server listens on a pipe and the client connects to it (RDCore.SDK.Protocols RDCoreLanguageServerLaunch): VS Code's own pipe
 // transport has the roles the other way around.
-async function startServer(root: string, workspace: string): Promise<StreamInfo> {
-    const launch = prepareLanguageServer(root, workspace, process.pid);
+async function startServer(root: string, folder: vscode.Uri): Promise<StreamInfo> {
+    const launch = prepareLanguageServer(root, folder.toString(), process.pid);
     output.appendLine(`Starting ${launch.executable} ${launch.args.join(" ")}`);
     const child = spawn(launch.executable, launch.args, { cwd: launch.cwd, env: launch.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     server = child;
@@ -474,7 +491,8 @@ class DebugAdapterFactory implements vscode.DebugAdapterDescriptorFactory {
             throw new Error(vscode.l10n.t("Open the folder of an RDCore project (.rdproj) to debug it."));
         }
 
-        const launch = prepareDebugAdapter(root, workspace);
+        // spelled as the language server is told it (start).
+        const launch = prepareDebugAdapter(root, workspace === undefined ? undefined : vscode.Uri.file(workspace).toString());
         output.appendLine(`Starting the debug adapter: ${launch.executable} ${launch.args.join(" ")}`);
         return new vscode.DebugAdapterExecutable(launch.executable, launch.args, { cwd: launch.cwd, env: stringsOnly(launch.env) });
     }

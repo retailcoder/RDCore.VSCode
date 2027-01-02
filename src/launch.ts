@@ -8,7 +8,6 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 
 /** The manifest's file name, at the platform root. */
 export const ManifestFileName = "rdcore.json";
@@ -100,12 +99,6 @@ interface PlatformManifest {
 
 /** The verb of rdc that serves the platform's assistant tools to an assistant's host over standard input and output (RDCore McpCommand). */
 export const McpVerb = "mcp";
-
-/** A folder as the platform is given it: its absolute file: URI, with a trailing slash, escaped. */
-export function folderUri(folder: string): string {
-    const full = path.resolve(folder);
-    return pathToFileURL(full.endsWith(path.sep) ? full : full + path.sep).href;
-}
 
 /** A new pipe name for a language server: rdc-ls-<12 random lowercase letters and digits>. */
 export function newPipeName(): string {
@@ -240,11 +233,15 @@ function environment(root: string): NodeJS.ProcessEnv {
     return { ...process.env, [PlatformRootEnvironmentVariable]: root };
 }
 
-/** How to start the language server for a workspace folder: --pipe-name <pipe> --workspace <uri> [--client-process-id <pid>]. */
-export function prepareLanguageServer(platformRoot: string, workspaceFolder: string, clientProcessId?: number): LanguageServerLaunch {
+/**
+ * How to start the language server for a workspace folder: --pipe-name <pipe> --workspace <uri> [--client-process-id <pid>].
+ * The URI is given as the client spells it in the initialize request's rootUri and workspace folder, and passed on as it is: the platform
+ * matches the folder by that text, and finds no modules of a project under another spelling of it (a slash at its end).
+ */
+export function prepareLanguageServer(platformRoot: string, workspaceUri: string, clientProcessId?: number): LanguageServerLaunch {
     const { root, executable } = findLanguageServer(platformRoot);
     const pipeName = newPipeName();
-    const args = ["--pipe-name", pipeName, "--workspace", folderUri(workspaceFolder)];
+    const args = ["--pipe-name", pipeName, "--workspace", workspaceUri];
     if (clientProcessId !== undefined) {
         args.push("--client-process-id", String(clientProcessId));
     }
@@ -254,14 +251,15 @@ export function prepareLanguageServer(platformRoot: string, workspaceFolder: str
 
 /**
  * How to start the debug adapter for a workspace folder: the language server's executable, with --dap --workspace <uri>. With no folder, --dap
- * alone: the adapter starts on a scratch workspace of its own, to run the file a launch names (its program) as a project of its own.
+ * alone: the adapter starts on a scratch workspace of its own, to run the file a launch names (its program) as a project of its own. The URI
+ * is the one the language server is given (prepareLanguageServer).
  */
-export function prepareDebugAdapter(platformRoot: string, workspaceFolder?: string): ProcessLaunch {
+export function prepareDebugAdapter(platformRoot: string, workspaceUri?: string): ProcessLaunch {
     const { root, executable } = findLanguageServer(platformRoot);
     return {
         platformRoot: root,
         executable,
-        args: workspaceFolder === undefined ? [DebugAdapterSwitch] : [DebugAdapterSwitch, "--workspace", folderUri(workspaceFolder)],
+        args: workspaceUri === undefined ? [DebugAdapterSwitch] : [DebugAdapterSwitch, "--workspace", workspaceUri],
         cwd: path.dirname(executable),
         env: environment(root),
     };

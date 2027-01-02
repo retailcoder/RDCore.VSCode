@@ -122,10 +122,19 @@ La plateforme dessine le formulaire : l'image montre donc les contrôles comme R
 | RDCore v0.7.2-alpha ou une version ultérieure | Affiche l'image, la liste des contrôles du formulaire et les propriétés de ceux que vous sélectionnez. Déplace, redimensionne, ajoute et supprime des contrôles, et change leurs propriétés. |
 | Une version antérieure | Il indique que la plateforme ne peut pas afficher un formulaire. |
 
+RDCore v0.8.0-alpha ou une version ultérieure ajoute une icône pour chaque contrôle dans la boîte à outils, et ce que décrit [le code d'un formulaire](#le-code-dun-formulaire). Avec une version antérieure, ces icônes, ces commandes et ces contrôles ne sont pas affichés.
+
 - **Sélectionner :** cliquez sur un contrôle, ou choisissez-le dans la liste. La liste contient aussi les contrôles d'une page qui n'est pas affichée, et en choisir un affiche sa page.
 - **Le texte à côté :** **Ouvrir le texte du formulaire à côté** affiche le texte du document à côté de l'image. Un changement dans l'un se voit dans l'autre, tout comme le contrôle que vous sélectionnez.
+- **Le code :** F7 dans le concepteur mène au fichier `.rdform` du formulaire, et Maj+F7 dans ce code ouvre le concepteur, ou le ramène à l'avant. Pour changer l'une ou l'autre touche, ouvrez les **raccourcis clavier** de VS Code (Ctrl+K Ctrl+S) et cherchez `RDCore`.
+- **Panneaux :** glissez la bordure de la boîte à outils ou des propriétés pour changer sa largeur, ou déplacez-la avec les flèches, Début et Fin. Une boîte à outils étroite n'affiche que ses icônes, comme les onglets des propriétés quand leurs noms n'y tiennent pas. Dans un éditeur étroit, les panneaux rétrécissent avant le dessin.
+- **Propriétés :** l'onglet **Par catégorie** les affiche en groupes, et l'onglet **De A à Z** en une seule liste. Le nom s'affiche comme **(Name)** et vient en premier, comme dans le VBE et VB6.
+- **Couleurs :** la flèche d'une propriété de couleur, un clic dans son champ ou Alt+Bas affiche la liste des couleurs système, que la saisie filtre. Vous pouvez aussi taper une couleur, comme `#336699`, ou cliquer sur le carré devant la valeur pour en choisir une. Le carré d'une couleur système est vide, avec une ligne en travers.
+- **Grille :** **Afficher la grille** dessine un point à chaque endroit du formulaire, et de ses conteneurs, où les contrôles s'alignent; c'est **Aligner sur la grille** qui aligne les déplacements et les tailles. Ce sont deux boutons à bascule de la barre, qui restent comme vous les avez laissés.
+- **Groupes :** les groupes de la boîte à outils et des propriétés se replient. Les groupes repliés, la largeur des panneaux et l'onglet restent comme vous les avez laissés.
 - **Ajouter :** glissez un outil de la boîte à outils sur le formulaire, ou cliquez sur l'outil et dessinez le contrôle sur le formulaire. Un double-clic sur l'outil, ou Entrée, ajoute le contrôle tout de suite. Un contrôle déposé sur un cadre ou une page va dedans.
 - **Annuler :** chaque changement est une petite modification du texte, que VS Code annule et enregistre comme toute autre. Vos commentaires et vos espaces restent.
+- **Agir avant que l'image soit redessinée :** vous n'avez pas à l'attendre. Ce que vous faites s'applique dans l'ordre : un glissement dès que l'image du dernier texte est là, et une valeur entrée ensuite, après lui. Hors d'un panneau qui place ses contrôles, les touches fléchées déplacent le contrôle aussitôt, et les pas en attente forment une seule modification du texte. Tant qu'un geste est en attente, Ctrl+Z annule le dernier en attente, et Échap renonce à tous.
 
 Les touches sur l'image sont :
 
@@ -138,7 +147,29 @@ Les touches sur l'image sont :
 | Suppr | Supprime la sélection |
 | Échap | Abandonne un glissement, ou va à la liste des contrôles |
 
-Décochez **Aligner sur la grille** pour désactiver la grille. Pour renommer un contrôle, renommez-le dans le code.
+Désactivez **Aligner sur la grille** pour déplacer et redimensionner sans alignement sur la grille. Avec une plateforme v0.7.2-alpha, renommez un contrôle dans le code.
+
+### Les panneaux de disposition
+
+Un `StackPanel`, un `WrapPanel`, un `DockPanel` et un `GridPanel` placent les contrôles qu'ils contiennent. Avec une plateforme qui décrit ses panneaux au concepteur, vous y glissez des contrôles, les en sortez et les déplacez à l'intérieur :
+
+- **Pendant le glissement :** le conteneur sous le pointeur est encadré, avec la place où le contrôle ira, et vous voyez où les autres contrôles vont pour lui faire de la place : ils s'y déplacent, ou des contours en tirets montrent leurs nouvelles places. Dans un panneau très rempli, seule la place est affichée.
+- **Relâcher** y met le contrôle, même quand la plateforme n'a pas encore dit où il va. Échap remet tout en place.
+- **Nouveaux contrôles :** glissez un outil dans un panneau, ou cliquez sur l'outil puis sur le panneau, et le contrôle va dedans. Dessinez le contrôle par-dessus un panneau, et il se place au-dessus, dans ce qui contient le panneau, à l'endroit et de la taille que vous avez dessinés. Glissez-le pour le mettre dans le panneau.
+- **Places libres :** dans une cellule d'un `GridPanel` et au milieu d'un `DockPanel`, le contrôle va où vous le déposez, le long de la grille.
+- **Un conteneur qui ne peut pas recevoir un contrôle** a un contour rouge, et la raison s'affiche sous ce que vous glissez.
+- **Sélectionner un panneau :** cliquez sur sa bordure, ou appuyez sur Alt+Haut pour sélectionner ce qui contient la sélection. Un panneau sans nom est dans la liste sous sa classe et ses premiers contrôles, comme `(StackPanel: cmdOK, cmdCancel, …)`.
+- **Flèches :** elles déplacent un contrôle que son panneau place vers la place suivante du panneau dans cette direction.
+
+### Le code d'un formulaire
+
+- **Procédures d'événement :** double-cliquez sur un contrôle ou sur le formulaire, ou appuyez sur Entrée, pour aller à la procédure de son événement par défaut. La plateforme l'écrit quand le module n'en a pas, et vous l'enregistrez comme tout autre changement.
+- **Événements :** l'onglet **Événements** contient les événements du contrôle sélectionné, ou du formulaire. Ceux que le module gère sont en gras, et celui par défaut est marqué. Le bouton **…** d'un événement, un double-clic sur sa ligne ou Entrée mène à sa procédure, que la plateforme écrit quand le module n'en a pas.
+- **Renommer :** appuyez sur F2, utilisez **Renommer…** dans le menu contextuel, ou changez la propriété **Name**. La plateforme renomme le contrôle avec ses procédures d'événement et ses utilisations. Le formulaire se renomme de la même façon, et ses deux fichiers avec lui.
+- **Police :** le bouton à côté d'une police ouvre une boîte de dialogue avec son nom, sa taille et ses styles.
+- **Items :** le bouton à côté de **Items** d'un ComboBox ou d'un ListBox ouvre un tableau avec une ligne par élément. Tapez dans la ligne marquée d'une étoile pour en ajouter un, appuyez sur Entrée pour le suivant, ou collez des lignes, ou deux colonnes d'une feuille de calcul. Coller dans Value, Name ou Tag remplit cette colonne vers le bas à partir de la ligne courante, et aussi les colonnes à sa droite si vous en collez plusieurs. Alt avec Haut ou Bas déplace une ligne, Ctrl+Suppr la supprime, et Ctrl+Entrée vaut OK. OK fait un seul changement du texte, et une seule annulation.
+- **Ordre de tabulation :** le bouton **Ordre de tabulation** affiche, à côté de chaque contrôle où la touche Tab s'arrête, son rang.
+- **Nouveau formulaire :** **RDCore: Nouveau formulaire…** est dans la palette de commandes, le menu **New File…** et le menu contextuel d'un dossier dans l'explorateur; le bouton **+** dans la barre de titre d'un concepteur crée un formulaire dans le dossier du formulaire ouvert. La commande demande un nom, crée le `.rdform` et le `.xaml` ensemble, si bien qu'une seule annulation retire les deux, et ouvre le concepteur.
 
 ## Déboguer
 
@@ -198,6 +229,7 @@ npm run package
 
 - `npm run build` regroupe l'extension dans `dist/`, et `npm run watch` continue de le faire.
 - F5 dans ce dépôt démarre un hôte de développement d'extension sur `samples/hello`, un petit projet pour essayer l'extension.
+- `npm run try-designer` ouvre le concepteur de formulaires dans une fenêtre VS Code distincte, sur un formulaire avec les quatre panneaux de disposition, avec un remplaçant de la plateforme. Vous y essayez les glissements, sans toucher à vos paramètres ni à vos extensions. `npm run try-designer -- --drop 1500` rend le remplaçant lent à dire où un contrôle peut aller.
 - `npm run smoke` démarre le serveur de langage et l'adaptateur de débogage d'une plateforme avec le code de lancement de l'extension elle-même, envoie à chacun sa requête `initialize` et affiche leurs réponses. Il vérifie la complétion et le survol dans l'exemple : un membre de sa classe, un membre de l'objet `Debug` de la bibliothèque standard, une variable et `CStr`. Il exécute ensuite le programme d'exemple jusqu'à un point d'arrêt conditionnel. Il prend `--platform-root <dossier>` (ou `RDCORE_SMOKE_PLATFORM_ROOT`) et `--workspace <dossier>`. Le flux de travail de compilation l'exécute sous Linux avec la dernière version publiée de RDCore.
 - `npm run mcp-check` démarre le serveur MCP de la plateforme avec le code de lancement de l'extension elle-même, sur une copie d'un espace de travail, et vérifie ses réponses sur son entrée et sa sortie standard : `initialize`, la liste des outils, et des appels de `outline`, `find_symbol`, `definition`, `references`, `describe_at`, `get_diagnostics`, `list_fixes`, `preview_fix` et `rename`, dont il vérifie la modification dans la copie. Un appel auquel le serveur répond « encore en cours de chargement » est refait, et aucun appel ne commence une fois 5 minutes écoulées depuis le premier : la vérification échoue alors, en disant que l'espace de travail était encore en cours de chargement. Il prend les mêmes options que `npm run smoke`.
 
